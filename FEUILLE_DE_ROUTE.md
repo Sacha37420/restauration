@@ -108,25 +108,6 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
 **Vérifié le :**
 
-## Lot 8 — Caisse : clôtures, archives et attestation   ·   statut : à faire
-**Objectif :** compléter l'auto-attestation (lot 5) par les conditions de **C**onservation et d'**A**rchivage, et
-rédiger l'attestation individuelle de l'éditeur.
-**Tâches :**
-- [ ] Clôture journalière (Z) : totaux du jour par TVA et par méthode, **grand total perpétuel**, chaînée par empreinte à
-  la clôture précédente ; clôtures mensuelle et annuelle cumulatives ; une écriture postérieure à une clôture ne la modifie pas
-- [ ] Archive d'une période close : export (JSON + CSV) des écritures et clôtures avec son empreinte, déposé dans `storage`
-  (jamais en base ni sur un volume) ; vérifiable hors de l'app
-- [ ] Conservation 6 ans : aucune purge des écritures, clôtures et factures ; le dire dans le README
-- [ ] Modèle d'attestation individuelle de l'éditeur (`docs/attestation-caisse.md`) : version du logiciel, conditions
-  remplies, renvoi aux tests ; à signer par le développeur, pas par l'IA
-**Tests à passer avant de clore le lot :**
-- [ ] `ClotureCaisseTest` : la clôture Z donne les bons totaux et le bon grand total ; chaînage vérifié ; une clôture ne se
-  modifie ni ne se supprime (409)
-- [ ] `ArchiveCaisseTest` : l'archive contient toutes les écritures de la période et son empreinte se recalcule à l'identique ;
-  `storage` simulé
-- [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
-**Vérifié le :**
-
 ## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : en cours
 **Objectif :** même comportement que le gabarit corrigé (T3), un README, un déploiement par le moteur (T1).
 **Tâches :**
@@ -177,6 +158,25 @@ déchiffrement échouait : faire tourner `SECRET_KEY` détruisait en silence les
   historique relu puis rechiffré ; valeur corrompue ou d'une autre clé → absente, journal sans la valeur ; rotation de
   `SECRET_KEY` sans perte ; clé absente des réponses de l'API
 **Vérifié le :** 2026-11-01 — non déployé. `bash chantiers/tests/essai.sh restauration` : 151 tests OK (11 dans `api/test_coffre.py`, joués aussi seuls) ; `makemigrations --check` : aucun changement. Les réponses gardaient alors le masque `••••••••` + 4 derniers caractères (8 pour Stripe) ; depuis `cc3268e` (en service le 2026-11-01), le masque seul ; une valeur indéchiffrable y donne désormais `''` au lieu d'un suffixe de texte chiffré.
+
+## Lot 8 — Caisse : clôtures, archives et attestation   ·   statut : à faire
+**Objectif :** compléter l'auto-attestation (lot 5) par les conditions de **C**onservation et d'**A**rchivage, et
+rédiger l'attestation individuelle de l'éditeur.
+**Tâches :**
+- [ ] Clôture journalière (Z) : totaux du jour par TVA et par méthode, **grand total perpétuel**, chaînée par empreinte à
+  la clôture précédente ; clôtures mensuelle et annuelle cumulatives ; une écriture postérieure à une clôture ne la modifie pas
+- [ ] Archive d'une période close : export (JSON + CSV) des écritures et clôtures avec son empreinte, déposé dans `storage`
+  (jamais en base ni sur un volume) ; vérifiable hors de l'app
+- [ ] Conservation 6 ans : aucune purge des écritures, clôtures et factures ; le dire dans le README
+- [ ] Modèle d'attestation individuelle de l'éditeur (`docs/attestation-caisse.md`) : version du logiciel, conditions
+  remplies, renvoi aux tests ; à signer par le développeur, pas par l'IA
+**Tests à passer avant de clore le lot :**
+- [ ] `ClotureCaisseTest` : la clôture Z donne les bons totaux et le bon grand total ; chaînage vérifié ; une clôture ne se
+  modifie ni ne se supprime (409)
+- [ ] `ArchiveCaisseTest` : l'archive contient toutes les écritures de la période et son empreinte se recalcule à l'identique ;
+  `storage` simulé
+- [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
+**Vérifié le :**
 
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant
