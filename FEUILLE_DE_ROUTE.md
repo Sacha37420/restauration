@@ -103,6 +103,16 @@ certifié comme source de vérité, ou les quatre conditions ILAS (mémoire `res
   superutilisateur, la règle ne s'applique qu'à un autre propriétaire. Le dire dans le README (section « Compte de service et chemin à portes »).
 - [x] `lab-module.json` porté par le dépôt (reprend `modules/restauration.json` du lab et y ajoute les réglages
   `VAULT_ENCRYPTION_KEY`, `RESTO_*`, `FACTURE_TVA_TAUX`, sans valeur)
+- [x] Image backend reconstructible : Playwright 1.65 (non borné) embarque un `node` qui exige `libatomic1`, absent de
+  `python:3.12-slim` — le build échouait (`libatomic.so.1: cannot open shared object file`, essai du 2026-12-06).
+  `backend/Dockerfile` installe `libatomic1` avant `playwright install --with-deps chromium`
+- [ ] Ⓟ **Déploiement par le moteur bloqué par deux portes du lab** (constaté le 2026-12-06, job `efd94c2d8f10187e`) :
+  1. `app-sync.sh` refuse tout commit qui suit `.keycloak-client-opts`. Le retirer par `git rm --cached` ferait
+     **supprimer** la copie du serveur au `checkout` (passage d'un commit qui le suit à un commit qui ne le suit plus),
+     puis `validate-app.sh` refuserait « `.keycloak-client-opts` absent ». Il faut qu'un administrateur garde ou
+     réécrive ce fichier côté serveur au moment du retrait.
+  2. `validate-app.sh` refuse un `.keycloak-service-account-roles` non vide, sans exception de propriétaire ; or la page
+     Utilisateurs a besoin de `manage-users`. Décision du lab attendue (exception, ou autre voie que ce fichier).
 **Tests à passer avant de clore le lot :**
 - [x] Lien direct conservé ; WOFF2 en 200 ; `validate-app.sh restauration --quality-only` vert — *2026-11-01 : lien direct et WOFF2 vérifiés ; 2026-11-08 : `validate-app.sh --quality-only` (copie jetable, `valq.sh`) code 0*
 - [ ] `commande-publique.component.scss` sans aucune couleur hexadécimale (`grep`) ; `ng build` vert ; `lab-module.json`

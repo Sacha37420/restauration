@@ -3,7 +3,12 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 # Chromium + ses dépendances système, pour le robot de catalogue (Playwright).
-RUN playwright install --with-deps chromium
+# libatomic1 d'abord : le `node` embarqué par Playwright (>= 1.65) en a besoin
+# pour s'exécuter, avant même que --with-deps n'installe le reste.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libatomic1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && playwright install --with-deps chromium
 COPY . .
 EXPOSE 8000
 # gunicorn et non runserver (serveur de développement). Réglages et raisons :
