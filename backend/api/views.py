@@ -1,3 +1,4 @@
+import logging
 import threading
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -8,6 +9,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
@@ -41,14 +43,39 @@ from . import nomenclature as nomenclature_module
 from . import storage_client
 
 
+logger = logging.getLogger(__name__)
+
+
+class StockageIndisponible(APIException):
+    status_code = status.HTTP_502_BAD_GATEWAY
+    default_detail = "La photo n'a pas pu être enregistrée (stockage indisponible). Réessayez plus tard."
+    default_code = 'stockage_indisponible'
+
+
 def _upload_photo(file_obj) -> str:
     """Dépose `file_obj` dans le partage storage de l'app, retourne le
-    relative_path à conserver dans Plat.photo_path."""
+    relative_path à conserver dans Plat.photo_path.
+
+    Appelée AVANT l'écriture en base : si storage échoue, le plat n'est ni
+    créé ni modifié (502)."""
     relative_path = f'plats/{uuid4().hex}-{file_obj.name}'
-    result = storage_client.upload(
-        relative_path, file_obj, file_obj.name, file_obj.content_type,
-    )
+    try:
+        result = storage_client.upload(
+            relative_path, file_obj, file_obj.name, file_obj.content_type,
+        )
+    except storage_client.StorageClientError as exc:
+        logger.error('Envoi de la photo vers storage échoué : %s', exc)
+        raise StockageIndisponible() from exc
     return result['relative_path']
+
+
+def _purger_photo(photo_path: str) -> None:
+    """Suppression au mieux : le plat est déjà à jour en base, une photo
+    orpheline dans storage ne doit pas faire échouer la requête."""
+    try:
+        storage_client.delete(photo_path)
+    except storage_client.StorageClientError as exc:
+        logger.warning('Photo %s non supprimée de storage : %s', photo_path, exc)
 
 
 class CategoriePlatViewSet(viewsets.ModelViewSet):
@@ -498,13 +525,13 @@ class PlatViewSet(viewsets.ModelViewSet):
         # Purge après coup : si l'upload du remplaçant avait échoué, on n'aurait
         # ni l'ancienne photo ni la nouvelle.
         if old_path:
-            storage_client.delete(old_path)
+            _purger_photo(old_path)
 
     def perform_destroy(self, instance):
         photo_path = instance.photo_path
         instance.delete()
         if photo_path:
-            storage_client.delete(photo_path)
+            _purger_photo(photo_path)
 
 
 class StockPlatViewSet(viewsets.ModelViewSet):

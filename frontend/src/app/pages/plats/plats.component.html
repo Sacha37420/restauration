@@ -31,6 +31,9 @@
     <div class="plats-grid">
       @for (item of items(); track item.id) {
         <div class="plat-card" [class.inactif]="!item.actif">
+          @if (item.photo) {
+            <img class="plat-photo" [src]="item.photo" [alt]="item.nom" loading="lazy" />
+          }
           <div class="plat-header">
             <strong>{{ item.nom }}</strong>
             <span class="prix">{{ item.prix_unitaire | number:'1.2-2' }} €</span>
@@ -92,9 +95,9 @@
           <div class="form-group">
             <label>Recette liée</label>
             <select [(ngModel)]="form.recette" name="recette">
-              <option [value]="null">— Aucune —</option>
+              <option [ngValue]="null">— Aucune —</option>
               @for (r of recettes(); track r.id) {
-                <option [value]="r.id">{{ r.nom }}</option>
+                <option [ngValue]="r.id">{{ r.nom }}</option>
               }
             </select>
           </div>
@@ -103,9 +106,9 @@
           <div class="form-group">
             <label>Catégorie</label>
             <select [(ngModel)]="selectedCategorieId" name="categorie_id" (ngModelChange)="onCategorieChange()">
-              <option [value]="null">— Non classé —</option>
+              <option [ngValue]="null">— Non classé —</option>
               @for (c of categories(); track c.id) {
-                <option [value]="c.id">{{ c.nom }}</option>
+                <option [ngValue]="c.id">{{ c.nom }}</option>
               }
             </select>
           </div>
@@ -113,12 +116,24 @@
             <label>Sous-catégorie</label>
             <select [(ngModel)]="form.sous_categorie" name="sous_categorie"
                     [disabled]="!selectedCategorieId">
-              <option [value]="null">— Aucune —</option>
+              <option [ngValue]="null">— Aucune —</option>
               @for (sc of sousCategoriesFiltrees(); track sc.id) {
-                <option [value]="sc.id">{{ sc.nom }}</option>
+                <option [ngValue]="sc.id">{{ sc.nom }}</option>
               }
             </select>
           </div>
+        </div>
+        <div class="form-group">
+          <label for="plat-photo">Photo</label>
+          <div class="photo-champ">
+            @if (photoApercu()) {
+              <img class="photo-apercu" [src]="photoApercu()" alt="Aperçu de la photo du plat" />
+            } @else {
+              <div class="photo-apercu photo-vide">Aucune photo</div>
+            }
+            <input id="plat-photo" type="file" accept="image/*" (change)="onPhotoChange($event)" />
+          </div>
+          <small class="photo-aide">JPEG, PNG ou WebP. Elle s'affiche sur la carte publique (/commander).</small>
         </div>
         <div class="form-checks">
           <label><input type="checkbox" [(ngModel)]="form.actif" name="actif" /> Actif</label>
@@ -126,9 +141,12 @@
           <label><input type="checkbox" [(ngModel)]="form.halal" name="halal" /> Halal</label>
           <label><input type="checkbox" [(ngModel)]="form.vegetarien" name="vegetarien" /> Végétarien</label>
         </div>
+        @if (saveError()) { <div class="alert alert-danger" role="alert">{{ saveError() }}</div> }
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" (click)="close()">Annuler</button>
-          <button type="submit" class="btn btn-primary">Enregistrer</button>
+          <button type="submit" class="btn btn-primary" [disabled]="saving()">
+            {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
+          </button>
         </div>
       </form>
     </div>

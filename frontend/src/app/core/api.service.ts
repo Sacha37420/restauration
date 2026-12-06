@@ -422,8 +422,9 @@ export class ApiService {
   createPlat(data: FormData | Partial<Plat>): Observable<Plat> {
     return this.http.post<Plat>(this.url('plats/'), data);
   }
+  // PATCH : mise à jour partielle (bouton Activer/Désactiver, formulaire avec ou sans photo).
   updatePlat(id: number, data: FormData | Partial<Plat>): Observable<Plat> {
-    return this.http.put<Plat>(this.url(`plats/${id}/`), data);
+    return this.http.patch<Plat>(this.url(`plats/${id}/`), data);
   }
   deletePlat(id: number): Observable<void> {
     return this.http.delete<void>(this.url(`plats/${id}/`));

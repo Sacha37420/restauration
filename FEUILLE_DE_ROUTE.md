@@ -66,14 +66,24 @@ Contre-épreuve : les 13 nouveaux tests joués sur l'ancien `views_users.py` →
 **Vérifié le :** 2026-10-31 — `docker compose config -q` valide, sans montage `/app`. **Mis en service le 2026-10-31** (chantier « urgences ») : image construite pendant que l'ancienne tournait, `scripts/app-test.sh` vert sur cette image, puis `up -d --no-build` ; test de cloisonnement par `lab-runner` vert après déploiement.
 2026-11-08 : `docker inspect restauration-backend` ne montre toujours aucun montage (conteneur du 2026-11-01).
 
-## Lot 4 — Envoi de la photo d'un plat depuis l'interface   ·   statut : à faire
-**Objectif :** un manager ajoute la photo d'un plat sans passer par l'API.
-**Constat [C] :** le backend accepte `photo_file` (`serializers.py:250`), mais
-`frontend/src/app/core/api.service.ts:90` ne connaît que `photo` (toujours vrai le 2026-11-08).
+## Lot 4 — Envoi de la photo d'un plat depuis l'interface   ·   statut : en cours
+**Objectif :** un manager ajoute ou remplace la photo d'un plat depuis la page Plats, sans passer par l'API.
+**Constat [C] :**
+- Le backend accepte `photo_file` (`serializers.py:250`), mais `frontend/src/app/core/api.service.ts:90` ne connaît que `photo`.
+- `updatePlat` envoie un `PUT` ; le bouton Activer/Désactiver n'envoie que `{actif}` : un `PUT` incomplet est refusé (400).
+- Un échec de `storage` à l'envoi n'est pas rattrapé : erreur 500 sans message.
 **Tâches :**
-- [ ] Champ fichier dans la page Plats : `POST`/`PATCH /api/plats/` en multipart
+- [ ] `updatePlat` en `PATCH` (mise à jour partielle : bouton Activer/Désactiver, formulaire)
+- [ ] Page Plats : champ fichier (images seulement) avec aperçu dans la fenêtre d'édition, vignette de la photo sur chaque
+  carte ; envoi en multipart (`FormData`) quand un fichier est choisi, en JSON sinon ; erreur d'enregistrement affichée
+- [ ] Backend : un échec de `storage` à l'envoi répond 502 avec un message, sans créer ni modifier le plat
 **Tests à passer avant de clore le lot :**
-- [ ] En navigateur réel : la photo envoyée s'affiche sur `/commander` sans connexion
+- [ ] `PlatPhotoTest` (`storage` simulé) : création multipart comme l'envoie le front (`recette` vide, booléens en texte) → 201
+  et photo déposée ; remplacement par `PATCH` multipart → nouvelle photo, ancienne supprimée ; `PATCH` JSON `{actif}` → 200
+  sans toucher la photo ; `storage` en échec → 502, base inchangée ; serveur ou cuisinier → 403
+- [ ] `ng build` vert
+- [ ] En navigateur réel : la photo envoyée s'affiche sur `/commander` sans connexion (à faire par le développeur après
+  déploiement : l'essai n'a pas le compte de service `restauration-admin` qui écrit dans `storage`)
 **Vérifié le :**
 
 ## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : à faire
@@ -108,7 +118,9 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
 **Vérifié le :**
 
-## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : en cours
+## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : à faire
+**Bloqué** (2026-12-06) : code terminé et poussé, mais non déployable tant que https://github.com/Sacha37420/lab-admin/issues/14
+n'est pas résolu. Remis à « à faire » sur décision du développeur, pour avancer le lot 4 pendant l'attente.
 **Objectif :** même comportement que le gabarit corrigé (T3), un README, un déploiement par le moteur (T1).
 **Tâches :**
 - [x] Polices en chemin relatif ; `redirectUri` sur la page courante (`core/redirect-uri.ts`, copie de lab-admin ; sauf `/commander`, en `check-sso`, qui garde `appUrl`) ; `tokenBases()` (`core/env.ts` : la seule API de l'app ; `core/token-scope.ts`, copie de lab-admin) ; `pkceMethod: 'S256'` (front) — `--pkce` sur le client reste à poser par l'architecte après déploiement
