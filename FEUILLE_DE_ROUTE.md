@@ -113,6 +113,7 @@ certifié comme source de vérité, ou les quatre conditions ILAS (mémoire `res
      réécrive ce fichier côté serveur au moment du retrait.
   2. `validate-app.sh` refuse un `.keycloak-service-account-roles` non vide, sans exception de propriétaire ; or la page
      Utilisateurs a besoin de `manage-users`. Décision du lab attendue (exception, ou autre voie que ce fichier).
+  Ticket : https://github.com/Sacha37420/lab-admin/issues/14 (2026-12-06).
 **Tests à passer avant de clore le lot :**
 - [x] Lien direct conservé ; WOFF2 en 200 ; `validate-app.sh restauration --quality-only` vert — *2026-11-01 : lien direct et WOFF2 vérifiés ; 2026-11-08 : `validate-app.sh --quality-only` (copie jetable, `valq.sh`) code 0*
 - [ ] `commande-publique.component.scss` sans aucune couleur hexadécimale (`grep`) ; `ng build` vert ; `lab-module.json`
