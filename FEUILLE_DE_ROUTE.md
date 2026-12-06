@@ -76,18 +76,55 @@ Contre-épreuve : les 13 nouveaux tests joués sur l'ancien `views_users.py` →
 - [ ] En navigateur réel : la photo envoyée s'affiche sur `/commander` sans connexion
 **Vérifié le :**
 
-## Lot 5 — Socle de caisse (NF525 / auto-attestation)   ·   statut : à faire
-**Objectif :** Ⓟ à décider. L'app est de fait un logiciel de caisse ; deux voies existent : un POS
-certifié comme source de vérité, ou les quatre conditions ILAS (mémoire `restauration_caisse_compliance`).
+## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : à faire
+**Objectif :** l'app est de fait un logiciel de caisse. Voie retenue par le développeur le 2026-12-06 :
+**auto-attestation de l'éditeur** (attestation individuelle, art. 286 I 3° bis CGI). La loi de finances 2025 (art. 43)
+l'avait supprimée ; la loi de finances 2026 (loi n° 2026-103, art. 125) l'a rétablie. À revérifier sur le site de la DGFiP
+avant de signer l'attestation (lot 8). Ce lot couvre les conditions **I**naltérabilité et **S**écurisation ; le lot 8
+couvre la **C**onservation, l'**A**rchivage et l'attestation.
 **Constat [C] :**
-- `CommandeViewSet` et `PaiementViewSet` sont des `ModelViewSet` libres (`views.py:576,745`).
-- Les ventes sont recalculées par suppression puis reconstruction (`ventes.py:61,149`).
-- Il n'y a ni clôture ni chaînage.
+- `CommandeViewSet` et `PaiementViewSet` sont des `ModelViewSet` libres (`views.py:576,745`) : un paiement encaissé se
+  modifie ou se supprime ; `Paiement.commande` et `LigneCommande.commande` sont en `CASCADE`.
+- Le webhook Stripe fait un `update_or_create` sur le paiement (`views_stripe.py`), donc il réécrit une ligne existante.
+- Les ventes agrégées (`VenteAgregee`, `ventes.py:61,149`) sont recalculées par suppression puis reconstruction. Ce sont des
+  données d'analyse dérivées, pas des données fiscales : elles peuvent rester ainsi tant que leur source est inaltérable.
 **Tâches :**
-- [ ] Ⓟ Choix de la voie
-- [ ] Si socle interne : une commande ou un paiement validé devient immuable (annulation par écriture inverse) ; clôtures journalières chaînées par empreinte ; export d'archive sur 6 ans
+- [x] Ⓟ Choix de la voie : auto-attestation (2026-12-06)
+- [ ] Une commande dont le paiement est « payé » est **close** : `PUT`/`PATCH`/`DELETE` sur la commande, ses lignes ou son
+  paiement → 409 ; plus aucun `CASCADE` ni suppression possible depuis l'API sur ces données (`PROTECT`)
+- [ ] Annulation par **écriture inverse** : action `annuler` (manager) qui crée un enregistrement d'annulation de montant
+  négatif, avec motif et auteur, sans toucher l'original
+- [ ] Journal des encaissements `EcritureCaisse` en ajout seul : un enregistrement par encaissement et par annulation
+  (horodatage, montant TTC, TVA, méthode, auteur, n° de séquence continu), chaîné par empreinte SHA-256 de son contenu et de
+  l'empreinte précédente ; écrit dans la même transaction que le paiement (sur place, libre-service, webhook Stripe)
+- [ ] Webhook Stripe idempotent : un second événement pour une commande déjà payée ne réécrit rien
+- [ ] Commande de gestion `verifier_chaine_caisse` et endpoint manager de vérification : rend la première rupture trouvée
 **Tests à passer avant de clore le lot :**
-- [ ] `PUT`/`DELETE` d'un paiement clos → 405 ou 409 ; une altération en base est détectée par la vérification de chaîne
+- [ ] `CaisseInalterableTest` : `PUT`/`PATCH`/`DELETE` d'un paiement payé, de sa commande ou d'une de ses lignes → 409, base inchangée
+- [ ] `CaisseAnnulationTest` : `annuler` crée une écriture inverse de montant négatif, l'original reste intact ; un non-manager → 403
+- [ ] `CaisseChaineTest` : chaque encaissement (sur place, libre-service, Stripe) ajoute une écriture chaînée ; séquence
+  continue ; une altération en SQL brut (montant, ordre, suppression d'une ligne) est détectée par `verifier_chaine_caisse`
+- [ ] `StripeWebhookIdempotentTest` : deux `checkout.session.completed` pour la même commande → une seule écriture
+- [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
+**Vérifié le :**
+
+## Lot 8 — Caisse : clôtures, archives et attestation   ·   statut : à faire
+**Objectif :** compléter l'auto-attestation (lot 5) par les conditions de **C**onservation et d'**A**rchivage, et
+rédiger l'attestation individuelle de l'éditeur.
+**Tâches :**
+- [ ] Clôture journalière (Z) : totaux du jour par TVA et par méthode, **grand total perpétuel**, chaînée par empreinte à
+  la clôture précédente ; clôtures mensuelle et annuelle cumulatives ; une écriture postérieure à une clôture ne la modifie pas
+- [ ] Archive d'une période close : export (JSON + CSV) des écritures et clôtures avec son empreinte, déposé dans `storage`
+  (jamais en base ni sur un volume) ; vérifiable hors de l'app
+- [ ] Conservation 6 ans : aucune purge des écritures, clôtures et factures ; le dire dans le README
+- [ ] Modèle d'attestation individuelle de l'éditeur (`docs/attestation-caisse.md`) : version du logiciel, conditions
+  remplies, renvoi aux tests ; à signer par le développeur, pas par l'IA
+**Tests à passer avant de clore le lot :**
+- [ ] `ClotureCaisseTest` : la clôture Z donne les bons totaux et le bon grand total ; chaînage vérifié ; une clôture ne se
+  modifie ni ne se supprime (409)
+- [ ] `ArchiveCaisseTest` : l'archive contient toutes les écritures de la période et son empreinte se recalcule à l'identique ;
+  `storage` simulé
+- [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
 **Vérifié le :**
 
 ## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : en cours
