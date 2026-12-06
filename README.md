@@ -1,0 +1,108 @@
+# Restauration
+
+Gestion d'un restaurant : fournisseurs et catalogue, ingrédients, recettes, plats, commandes,
+paiements, planning du personnel, plan de tables avec QR codes, commande publique par les clients
+et analyses (événements, météo, ventes, régression).
+
+Django REST (`backend/`) + Angular 18 (`frontend/`), authentification Keycloak, déployée sur le lab
+par le moteur (`deploy`). L'avancement et les lots sont dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
+
+| | Adresse |
+|---|---|
+| App | `https://<domaine>/restauration/` |
+| API | `https://<domaine>/restauration-api/api/` |
+| Commande publique | `https://<domaine>/restauration/commander?table=<n>` |
+
+## Rôles
+
+L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` et `serveur`
+(`--require-group` dans `.keycloak-client-opts`, puis contrôle de `azp` et du claim `groups` dans
+`backend/api/authentication.py`). Dans l'app, les droits sont fixés par vue
+(`backend/api/permissions.py`) :
+
+| Domaine | manager | cuisinier | serveur |
+|---|---|---|---|
+| Fournisseurs, catalogue, robot de synchronisation | tout | — | — |
+| Ingrédients, recettes | tout | lecture et écriture (suppression : manager) | — |
+| Mouvements de stock | tout | tout | — |
+| Unités, stock des plats | tout | lecture | — |
+| Plats | tout | — | lecture |
+| Catégories de plats, tables, planning | tout | lecture | lecture |
+| Commandes, paiements | tout | tout | tout |
+| Encaissement sur place (`confirmer_paiement`) | oui | — | oui |
+| Analyses, paramétrage (Stripe, SMTP, Mistral, Météo-France), utilisateurs | tout | — | — |
+
+## Commande publique
+
+1. Le manager crée les tables (page **Plan de tables**) et imprime leurs QR codes. Chaque QR code
+   mène à `/commander?table=<n>`.
+2. Le client, sans compte, ouvre la page : la carte vient de `GET /api/public/plats/` ; les photos
+   des plats sont relayées par `GET /api/public/plats/<id>/photo/` depuis l'app `storage`.
+3. Une commande n'est créée que pour une table **existante et active**. Le client ajoute ou retire
+   des lignes tant que la commande n'est pas réglée (écritures publiques limitées en débit).
+4. Règlement :
+   - **sur place** (espèces, ticket restaurant…) : le paiement est enregistré « en attente » ; un
+     serveur ou un manager le confirme ensuite depuis la page **Commandes** ;
+   - **par carte** : uniquement par Stripe Checkout (voir ci-dessous). Une carte déclarée « sur
+     place » est refusée.
+5. Si le client laisse un email, la facture PDF lui est envoyée (au mieux : un échec d'envoi
+   n'empêche pas la commande).
+
+## Stripe
+
+- Les clés se saisissent dans **Paramétrage → Stripe** (manager) : clé secrète, clé publique et
+  secret du webhook. Elles sont chiffrées en base sous `VAULT_ENCRYPTION_KEY` et ne sont jamais
+  renvoyées en clair par l'API.
+- Sans clé secrète, le paiement en ligne répond 503 et la page propose seulement le règlement sur
+  place.
+- Le paiement n'est tenu pour acquis qu'à la réception de l'événement `checkout.session.completed`.
+  Déclarer dans le tableau de bord Stripe le webhook
+  `https://<domaine>/restauration-api/api/stripe/webhook/` ; sa signature est vérifiée avec le
+  secret du webhook. Le retour du client sur `/commander?paiement=succes` ne vaut pas paiement.
+
+## Gestion des comptes
+
+Page **Utilisateurs** (manager seulement). Le backend agit sur Keycloak avec le compte de service
+`restauration-admin` (rôles listés dans `.keycloak-service-account-roles`).
+
+- Un manager crée un compte (email, nom, rôles parmi `manager`, `cuisinier`, `serveur`) : un mot de
+  passe provisoire est posé et l'invitation part par email (SMTP du paramétrage). Si l'envoi
+  échoue, le compte est créé et l'erreur est affichée.
+- Il peut changer les rôles, réinviter (nouveau mot de passe provisoire) ou désactiver un compte,
+  **seulement** si ce compte est membre d'un groupe de l'app ; tout autre compte du realm répond 404.
+- Un manager ne peut ni se désactiver, ni se retirer le rôle `manager` (403).
+
+### Compte de service et chemin à portes
+
+`.keycloak-service-account-roles` n'est pas vide (`manage-users`, `view-users`, `query-users`,
+`query-groups`). Le chemin à portes du lab refuse ce fichier non vide pour l'app d'un développeur :
+c'est un pouvoir d'administration sur le realm. Cette app appartient au superutilisateur du lab, et
+la règle ne s'applique qu'à un autre propriétaire. **Une copie de cette app par un autre
+développeur doit retirer ce fichier**, et la page **Utilisateurs** ne fonctionnera pas chez lui.
+
+## Réglages
+
+Variables propres à l'app, posées par `env_set` (jamais dans le dépôt) et décrites dans
+`lab-module.json` :
+
+| Variable | Rôle |
+|---|---|
+| `VAULT_ENCRYPTION_KEY` | clé Fernet du coffre des secrets ; **obligatoire**, le backend ne démarre pas sans |
+| `RESTO_NOM`, `RESTO_ADRESSE`, `RESTO_SIRET`, `RESTO_TVA_INTRA` | en-tête des factures |
+| `FACTURE_TVA_TAUX` | taux de TVA des factures, en % (défaut 10) |
+
+Les variables `DB_*`, `KEYCLOAK_*`, `SECRET_KEY`, `DOMAIN`, `LAB_*` sont gérées par le lab.
+Les fichiers (photos des plats) sont stockés dans l'app `storage`, jamais en base ni sur un volume.
+
+## Tests
+
+```bash
+cd backend && python manage.py test          # tests backend (joués par le moteur avant mise en service)
+```
+
+`frontend/e2e/cloisonnement.spec.ts` est le test de cloisonnement du lab, joué par `run_tests`
+après chaque déploiement ; il est copié tel quel du gabarit et ne doit pas être adapté.
+
+## Licence
+
+MIT — voir [LICENSE](LICENSE).

@@ -95,12 +95,19 @@ certifié comme source de vérité, ou les quatre conditions ILAS (mémoire `res
 **Tâches :**
 - [x] Polices en chemin relatif ; `redirectUri` sur la page courante (`core/redirect-uri.ts`, copie de lab-admin ; sauf `/commander`, en `check-sso`, qui garde `appUrl`) ; `tokenBases()` (`core/env.ts` : la seule API de l'app ; `core/token-scope.ts`, copie de lab-admin) ; `pkceMethod: 'S256'` (front) — `--pkce` sur le client reste à poser par l'architecte après déploiement
 - [x] Ports publiés liés à `${LAB_BIND_ADDR:-127.0.0.1}` (chantier « failles », I1)
-- [ ] Couleurs du bouton Stripe en tokens (`commande-publique.component.scss:403-413`) — Ⓟ 2026-11-08 : un commentaire du fichier (l. 399-400) dit ces couleurs « de marque Stripe conservées telles quelles » à dessein ; à trancher (garder et rayer la tâche, ou passer en tokens)
-- [ ] `README.md` : rôles, parcours de commande publique, Stripe, gestion des comptes
-- [ ] Le chemin à portes refuse un `.keycloak-service-account-roles` non vide : pour cette app du
-  superutilisateur, la règle ne s'applique qu'à un autre propriétaire. Le dire dans le README.
+- [x] Couleurs du bouton Stripe en tokens — tranché le 2026-12-06 : les couleurs de marque restent, mais portées par
+  `--brand-stripe`, `--brand-stripe-hover`, `--brand-stripe-on` (`styles.scss`) ; plus aucune couleur en dur dans
+  `commande-publique.component.scss`
+- [x] `README.md` : rôles, parcours de commande publique, Stripe, gestion des comptes, réglages
+- [x] Le chemin à portes refuse un `.keycloak-service-account-roles` non vide : pour cette app du
+  superutilisateur, la règle ne s'applique qu'à un autre propriétaire. Le dire dans le README (section « Compte de service et chemin à portes »).
+- [x] `lab-module.json` porté par le dépôt (reprend `modules/restauration.json` du lab et y ajoute les réglages
+  `VAULT_ENCRYPTION_KEY`, `RESTO_*`, `FACTURE_TVA_TAUX`, sans valeur)
 **Tests à passer avant de clore le lot :**
 - [x] Lien direct conservé ; WOFF2 en 200 ; `validate-app.sh restauration --quality-only` vert — *2026-11-01 : lien direct et WOFF2 vérifiés ; 2026-11-08 : `validate-app.sh --quality-only` (copie jetable, `valq.sh`) code 0*
+- [ ] `commande-publique.component.scss` sans aucune couleur hexadécimale (`grep`) ; `ng build` vert ; `lab-module.json`
+  valide (JSON, clés du schéma 1, aucune valeur de réglage) ; déploiement par `deploy` avec tests backend verts et
+  `run_tests` (cloisonnement) vert
 **Vérifié le :** 2026-11-01 — non déployé. Chantier « failles » (secteur E) : image candidate
 `restauration-frontend:candidat` construite (`npm install` + `ng build` OK ; le bundle porte
 `pkceMethod:"S256"`, les WOFF2 sont référencés en `./media/…`) ; `docker compose config` rend

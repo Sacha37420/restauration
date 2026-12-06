@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "name": "restauration",
+  "label": "Restauration",
+  "description": "Gestion de restaurant : fournisseurs, recettes, commandes, paiements, planning et analyses de ventes.",
+  "category": "application",
+  "required": false,
+  "priority": 60,
+  "requires": {
+    "modules": [
+      { "name": "storage", "interface": "1" }
+    ],
+    "system": [],
+    "domain": false
+  },
+  "resources": { "build_ram_mb": 1500, "heavy_build": false },
+  "settings": [
+    { "key": "VAULT_ENCRYPTION_KEY",
+      "question": "Clé Fernet du coffre des secrets (Stripe, SMTP, Mistral, Météo-France, portails fournisseurs) — à générer une fois, ne jamais la perdre ni la faire tourner sans rechiffrement",
+      "required": true, "secret": true },
+    { "key": "RESTO_NOM", "question": "Nom du restaurant (en-tête des factures)",
+      "required": false, "secret": false },
+    { "key": "RESTO_ADRESSE", "question": "Adresse du restaurant (en-tête des factures)",
+      "required": false, "secret": false },
+    { "key": "RESTO_SIRET", "question": "Numéro SIRET (en-tête des factures)",
+      "required": false, "secret": false },
+    { "key": "RESTO_TVA_INTRA", "question": "Numéro de TVA intracommunautaire (en-tête des factures)",
+      "required": false, "secret": false },
+    { "key": "FACTURE_TVA_TAUX", "question": "Taux de TVA appliqué aux factures, en % (10 = restauration sur place)",
+      "required": false, "secret": false }
+  ],
+  "groups": ["manager", "cuisinier", "serveur"],
+  "install": null
+}

@@ -396,21 +396,21 @@
   cursor: not-allowed;
 }
 
-/* Couleurs de marque Stripe conservées telles quelles (bouton de paiement
-   tiers) — ce ne sont pas des couleurs de la charte Foyer. */
+/* Couleurs de marque Stripe (bouton de paiement tiers), portées par les
+   tokens --brand-stripe* de styles.scss. */
 .btn-stripe {
   width: 100%;
-  background: #6772e5;
-  color: #fff;
+  background: var(--brand-stripe);
+  color: var(--brand-stripe-on);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 14px 24px;
   font-size: 1.05rem;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.2s;
 
-  &:hover:not(:disabled) { background: #5469d4; }
+  &:hover:not(:disabled) { background: var(--brand-stripe-hover); }
   &:disabled { opacity: 0.6; cursor: not-allowed; }
 }
 

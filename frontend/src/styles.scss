@@ -45,6 +45,12 @@
      volontairement identique dans les deux thèmes (comme une console). */
   --terminal-bg: #1a1d2e;
   --terminal-text: #cfd8dc;
+
+  /* Bouton de paiement Stripe (commande publique) : couleurs de marque du
+     tiers, identiques dans les deux thèmes. */
+  --brand-stripe: #6772e5;
+  --brand-stripe-hover: #5469d4;
+  --brand-stripe-on: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
