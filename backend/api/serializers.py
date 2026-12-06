@@ -13,6 +13,7 @@ from .models import (
     Facture, ConfigurationEmail, ConfigurationAgentEvenements, ConfigurationMeteo,
     ConfigurationMistral, PromptMistral,
     Evenement, DonneeMeteoHoraire, IndicateurMeteoConfig, VenteAgregee,
+    EcritureCaisse,
 )
 
 
@@ -344,11 +345,23 @@ class CommandeDetailSerializer(CommandeSerializer):
     statut_detail = StatutCommandeSerializer(source='statut', read_only=True)
     lignes_commande = LigneCommandeCreateSerializer(many=True, read_only=True)
     paiement = PaiementInlineSerializer(read_only=True)
+    encaissement = serializers.SerializerMethodField()
 
     class Meta(CommandeSerializer.Meta):
         fields = CommandeSerializer.Meta.fields + [
-            'canal_detail', 'statut_detail', 'lignes_commande', 'paiement',
+            'canal_detail', 'statut_detail', 'lignes_commande', 'paiement', 'encaissement',
         ]
+
+    def get_encaissement(self, obj) -> dict:
+        """État au journal de caisse : `close` (plus rien de fiscal ne se modifie)
+        et `annule` (l'encaissement a reçu son écriture inverse)."""
+        from . import caisse
+        ecritures = list(obj.ecritures_caisse.all())
+        return {
+            'close': caisse.est_close(obj),
+            'annule': any(e.type == EcritureCaisse.TYPE_ANNULATION for e in ecritures),
+            'sequences': [e.sequence for e in ecritures],
+        }
 
 
 class PaiementSerializer(serializers.ModelSerializer):
@@ -359,6 +372,17 @@ class PaiementSerializer(serializers.ModelSerializer):
             'transaction_id', 'confirme_par', 'created_at',
         ]
         read_only_fields = ['created_at', 'confirme_par']
+
+
+class EcritureCaisseSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = EcritureCaisse
+        fields = [
+            'id', 'sequence', 'type', 'commande', 'paiement', 'ecriture_annulee',
+            'montant_ttc', 'montant_tva', 'methode', 'auteur', 'motif', 'lignes',
+            'horodatage', 'empreinte_precedente', 'empreinte',
+        ]
+        read_only_fields = fields
 
 
 class PlageTravailSerializer(serializers.ModelSerializer):

@@ -90,6 +90,7 @@
 }
 .badge-blue  { background: var(--accent-tint);  color: var(--accent-deep); }
 .badge-green { background: var(--success-tint); color: var(--success); }
+.badge-red { background: var(--danger-tint); color: var(--danger); }
 .badge-grey  { background: var(--bg); color: var(--text-mute); }
 
 // Bouton danger
@@ -106,4 +107,13 @@
   font-size: 0.85rem;
   color: var(--text-mute);
   font-style: italic;
+}
+
+.commande-close {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-mute);
+  font-size: var(--text-sm);
 }

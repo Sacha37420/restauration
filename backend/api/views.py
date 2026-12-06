@@ -20,7 +20,7 @@ from .models import (
     Recette, LigneRecette, Plat, StockPlat,
     TableRestaurant, CompteClient, Employe, CanalCommande, StatutCommande,
     StatutPaiement, Commande, LigneCommande, Paiement, PlageTravail, MouvementStock,
-    Facture,
+    Facture, EcritureCaisse,
 )
 from .serializers import (
     CategoriePlatSerializer, SousCategoriePlatSerializer,
@@ -35,12 +35,13 @@ from .serializers import (
     CommandeSerializer, CommandeDetailSerializer,
     LigneCommandeSerializer, LigneCommandeCreateSerializer,
     PaiementSerializer, PlageTravailSerializer, MouvementStockSerializer,
-    FactureSerializer,
+    FactureSerializer, EcritureCaisseSerializer,
 )
 from .permissions import IsManager, IsManagerOrCuisinier, IsManagerOrServeur, IsAnyStaff
 from . import constants
 from . import nomenclature as nomenclature_module
 from . import storage_client
+from . import caisse
 
 
 logger = logging.getLogger(__name__)
@@ -615,7 +616,35 @@ class CommandeViewSet(viewsets.ModelViewSet):
         # L'encaissement sur place est réservé aux rôles en contact avec le client.
         if self.action == 'confirmer_paiement':
             return [IsAuthenticated(), IsManagerOrServeur()]
+        if self.action == 'annuler':
+            return [IsAuthenticated(), IsManager()]
         return [IsAuthenticated(), IsAnyStaff()]
+
+    # ── Commande close (encaissée) : plus rien de fiscal ne s'y modifie ──────
+    # Seul le statut de service (en préparation, servie…) reste modifiable ;
+    # une erreur d'encaissement se corrige par `annuler` (écriture inverse).
+    _CHAMPS_MODIFIABLES_APRES_ENCAISSEMENT = {'statut'}
+
+    @staticmethod
+    def _refus_close():
+        return Response(
+            {'detail': "Commande encaissée : elle ne se modifie plus. "
+                       "Une erreur se corrige par l'annulation de l'encaissement (manager)."},
+            status=status.HTTP_409_CONFLICT,
+        )
+
+    def update(self, request, *args, **kwargs):
+        commande = self.get_object()
+        if caisse.est_close(commande) and (
+                set(request.data.keys()) - self._CHAMPS_MODIFIABLES_APRES_ENCAISSEMENT
+                or not kwargs.get('partial')):
+            return self._refus_close()
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if caisse.est_close(self.get_object()):
+            return self._refus_close()
+        return super().destroy(request, *args, **kwargs)
 
     def get_queryset(self):
         qs = super().get_queryset()
@@ -664,6 +693,8 @@ class CommandeViewSet(viewsets.ModelViewSet):
             lignes = commande.lignes_commande.all()
             return Response(LigneCommandeCreateSerializer(lignes, many=True).data)
 
+        if caisse.est_close(commande):
+            return self._refus_close()
         serializer = LigneCommandeCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         plat = serializer.validated_data['plat']
@@ -674,6 +705,8 @@ class CommandeViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['delete'], url_path=r'lignes/(?P<ligne_id>\d+)')
     def ligne_delete(self, request, pk=None, ligne_id=None):
         commande = self.get_object()
+        if caisse.est_close(commande):
+            return self._refus_close()
         ligne = get_object_or_404(LigneCommande, pk=ligne_id, commande=commande)
         ligne.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -698,7 +731,12 @@ class CommandeViewSet(viewsets.ModelViewSet):
             defaults={'description': constants.DESC_PAIEMENT_PAYE},
         )
 
-        paiement = Paiement.objects.filter(commande=commande).select_related('statut').first()
+        with transaction.atomic():
+            return self._confirmer(commande, methode, confirme_par, statut_paye)
+
+    def _confirmer(self, commande, methode, confirme_par, statut_paye):
+        paiement = (Paiement.objects.select_for_update().filter(commande=commande)
+                    .select_related('statut').first())
         if paiement:
             if paiement.statut.nom == constants.STATUT_PAIEMENT_PAYE:
                 return Response({'detail': 'Cette commande est déjà réglée.'},
@@ -726,7 +764,25 @@ class CommandeViewSet(viewsets.ModelViewSet):
                 confirme_par=confirme_par,
             )
 
+        caisse.enregistrer_encaissement(paiement, confirme_par)
         return Response(PaiementSerializer(paiement).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], url_path='annuler')
+    def annuler(self, request, pk=None):
+        """Annule l'encaissement par une écriture inverse (manager, motif obligatoire).
+        L'encaissement d'origine, le paiement et la commande restent tels quels."""
+        commande = self.get_object()
+        motif = (request.data.get('motif') or '').strip()
+        if not motif:
+            return Response({'detail': "Le motif de l'annulation est obligatoire."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        auteur = getattr(request.user, 'username', '') or getattr(request.user, 'email', '')
+        try:
+            ecriture = caisse.annuler_encaissement(commande, auteur, motif[:500])
+        except caisse.AnnulationImpossible as exc:
+            code = status.HTTP_409_CONFLICT if exc.code == 'deja_annule' else status.HTTP_400_BAD_REQUEST
+            return Response({'detail': str(exc)}, status=code)
+        return Response(EcritureCaisseSerializer(ecriture).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['get', 'post'], url_path='facture')
     def facture(self, request, pk=None):
@@ -769,12 +825,34 @@ class CommandeViewSet(viewsets.ModelViewSet):
         return response
 
 
-class PaiementViewSet(viewsets.ModelViewSet):
+class PaiementViewSet(viewsets.ReadOnlyModelViewSet):
+    """Lecture seule : un paiement ne naît ou ne change que par un encaissement
+    journalisé (confirmer-paiement, paiement public, webhook Stripe)."""
     queryset = Paiement.objects.select_related('commande', 'statut').all()
     serializer_class = PaiementSerializer
 
     def get_permissions(self):
         return [IsAuthenticated(), IsAnyStaff()]
+
+
+class EcritureCaisseViewSet(viewsets.ReadOnlyModelViewSet):
+    """Journal de caisse (manager), en lecture seule ; `verifier` contrôle la chaîne."""
+    queryset = EcritureCaisse.objects.all()
+    serializer_class = EcritureCaisseSerializer
+
+    def get_permissions(self):
+        return [IsAuthenticated(), IsManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        commande = self.request.query_params.get('commande')
+        if commande:
+            qs = qs.filter(commande_id=commande)
+        return qs
+
+    @action(detail=False, methods=['get'], url_path='verifier')
+    def verifier(self, request):
+        return Response(caisse.verifier_chaine())
 
 
 class PlageTravailViewSet(viewsets.ModelViewSet):

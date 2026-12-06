@@ -14,6 +14,8 @@ from .models import ConfigurationStripe, Commande, Paiement, StatutPaiement, Sta
 from .serializers import ConfigurationStripeSerializer
 from .permissions import IsManager
 from . import constants
+from . import caisse
+from django.db import transaction
 
 _MASKED_PREFIX = '••••••••'
 
@@ -137,9 +139,21 @@ class WebhookStripeView(APIView):
         return Response({'status': 'ok'})
 
     def _enregistrer_paiement(self, commande_id, session):
+        # Atomique et idempotent : Stripe peut renvoyer le même événement ; une
+        # commande déjà payée n'est pas réécrite et ne reçoit pas de seconde
+        # écriture de caisse.
+        with transaction.atomic():
+            self._enregistrer(commande_id, session)
+
+    def _enregistrer(self, commande_id, session):
         try:
-            commande = Commande.objects.get(pk=commande_id)
+            commande = Commande.objects.select_for_update().get(pk=commande_id)
         except Commande.DoesNotExist:
+            return
+        deja = Paiement.objects.filter(commande=commande,
+                                       statut__nom=constants.STATUT_PAIEMENT_PAYE).first()
+        if deja:
+            logger.info('Webhook Stripe : commande %s déjà payée, événement ignoré.', commande_id)
             return
 
         statut_paye, _ = StatutPaiement.objects.get_or_create(
@@ -148,7 +162,7 @@ class WebhookStripeView(APIView):
         )
         montant = (session.amount_total or 0) / 100
 
-        Paiement.objects.update_or_create(
+        paiement, _ = Paiement.objects.update_or_create(
             commande=commande,
             defaults={
                 'statut': statut_paye,
@@ -164,3 +178,4 @@ class WebhookStripeView(APIView):
         )
         commande.statut = statut_prep
         commande.save(update_fields=['statut'])
+        caisse.enregistrer_encaissement(paiement, 'stripe')

@@ -2,8 +2,9 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import {
-  ApiService, Commande, Plat, CanalCommande, StatutCommande, StatutPaiement, Facture,
+  ApiService, Commande, Plat, CanalCommande, StatutCommande, Facture,
 } from '../../core/api.service';
+import { KeycloakService } from '../../core/keycloak.service';
 
 const METHODES_PAIEMENT = ['carte', 'espèces', 'ticket_restaurant', 'virement'];
 
@@ -16,12 +17,13 @@ const METHODES_PAIEMENT = ['carte', 'espèces', 'ticket_restaurant', 'virement']
 })
 export class CommandesComponent implements OnInit {
   private api = inject(ApiService);
+  private kc = inject(KeycloakService);
+  isManager = this.kc.isManager();
 
   items = signal<Commande[]>([]);
   plats = signal<Plat[]>([]);
   canaux = signal<CanalCommande[]>([]);
   statuts = signal<StatutCommande[]>([]);
-  statutsPaiement = signal<StatutPaiement[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);
   showCreateModal = signal(false);
@@ -43,6 +45,10 @@ export class CommandesComponent implements OnInit {
   paiementError = signal<string | null>(null);
   methodesPaiement = METHODES_PAIEMENT;
 
+  // Annulation d'un encaissement (manager) : écriture inverse au journal de caisse
+  motifAnnulation = '';
+  annulationEnCours = signal(false);
+
   // Facture
   facture = signal<Facture | null>(null);
   factureEmail = '';
@@ -55,7 +61,6 @@ export class CommandesComponent implements OnInit {
     this.api.getPlats({ actif: true }).subscribe({ next: p => this.plats.set(p) });
     this.api.getCanaux().subscribe({ next: c => this.canaux.set(c) });
     this.api.getStatutsCommande().subscribe({ next: s => this.statuts.set(s) });
-    this.api.getStatutsPaiement().subscribe({ next: s => this.statutsPaiement.set(s) });
   }
 
   load(): void {
@@ -170,11 +175,24 @@ export class CommandesComponent implements OnInit {
     });
   }
 
-  updateStatutPaiement(statutId: number): void {
+  /** Une commande encaissée ne se modifie plus (lignes, montant, paiement). */
+  estClose(c: Commande | null): boolean {
+    return !!c?.encaissement?.close;
+  }
+
+  annulerEncaissement(): void {
     const c = this.selectedCommande();
-    if (!c?.id || !c.paiement?.id) return;
-    this.api.updatePaiement(c.paiement.id, { statut: statutId }).subscribe({
-      next: () => this.openDetail(c),
+    const motif = this.motifAnnulation.trim();
+    if (!c?.id || !motif) return;
+    if (!confirm(`Annuler l'encaissement de la commande #${c.id} ? Une écriture inverse sera ajoutée au journal de caisse ; l'encaissement d'origine reste visible.`)) return;
+    this.annulationEnCours.set(true);
+    this.paiementError.set(null);
+    this.api.annulerEncaissement(c.id, motif).subscribe({
+      next: () => { this.annulationEnCours.set(false); this.motifAnnulation = ''; this.openDetail(c); },
+      error: err => {
+        this.annulationEnCours.set(false);
+        this.paiementError.set(err.error?.detail ?? `Erreur ${err.status}`);
+      },
     });
   }
 

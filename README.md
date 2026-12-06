@@ -28,8 +28,10 @@ L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` e
 | Unités, stock des plats | tout | lecture | — |
 | Plats | tout | — | lecture |
 | Catégories de plats, tables, planning | tout | lecture | lecture |
-| Commandes, paiements | tout | tout | tout |
+| Commandes (une commande encaissée ne change plus que de statut de service) | tout | tout | tout |
+| Paiements | lecture | lecture | lecture |
 | Encaissement sur place (`confirmer_paiement`) | oui | — | oui |
+| Annulation d'un encaissement, journal de caisse | oui | — | — |
 | Analyses, paramétrage (Stripe, SMTP, Mistral, Météo-France), utilisateurs | tout | — | — |
 
 ## Commande publique
@@ -47,6 +49,25 @@ L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` e
      place » est refusée.
 5. Si le client laisse un email, la facture PDF lui est envoyée (au mieux : un échec d'envoi
    n'empêche pas la commande).
+
+## Caisse : journal des encaissements
+
+Voie retenue : attestation individuelle de l'éditeur (art. 286 I 3° bis CGI). Le lot 5 couvre l'inaltérabilité
+et la sécurisation ; clôtures, archives et attestation suivent au lot 8 (voir la feuille de route).
+
+- Chaque encaissement (règlement sur place confirmé, libre-service confirmé, paiement Stripe) ajoute une
+  écriture au journal `ecriture_caisse` : numéro continu, montants TTC et TVA, méthode, auteur, détail figé
+  des lignes, horodatage, et une empreinte SHA-256 qui inclut celle de l'écriture précédente
+  (`backend/api/caisse.py`).
+- Une commande encaissée est **close** : ses lignes, son montant et son paiement ne se modifient ni ne se
+  suppriment (409). Seul son statut de service (en préparation, servie…) change encore.
+- Une erreur se corrige par **Annuler l'encaissement** (manager, motif obligatoire) : une écriture inverse
+  de montant négatif s'ajoute, l'encaissement d'origine reste au journal.
+- Un paiement « en attente » (libre-service à régler sur place) n'est pas un encaissement.
+- Vérifier le journal : `python manage.py verifier_chaine_caisse` (code 1 à la première rupture), ou
+  `GET /api/caisse/ecritures/verifier/` (manager). Une ligne modifiée, déplacée ou supprimée en base, ou un
+  paiement payé sans écriture, y apparaît.
+- Les paiements déjà payés avant l'ouverture du journal y ont été repris (auteur `reprise`, migration 0027).
 
 ## Stripe
 

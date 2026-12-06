@@ -955,3 +955,61 @@ class MouvementStock(models.Model):
 
     def __str__(self):
         return f'{self.type} {self.quantite} {self.ingredient} le {self.date:%Y-%m-%d}'
+
+
+# ── Caisse : journal des encaissements en ajout seul (lot 5) ─────────────────
+# Condition d'inaltérabilité et de sécurisation (auto-attestation, art. 286 I
+# 3° bis CGI) : chaque encaissement et chaque annulation y ajoute une ligne,
+# numérotée sans trou et chaînée à la précédente par empreinte SHA-256 (cf.
+# api/caisse.py). Rien ne s'y modifie ni ne s'y supprime par l'ORM ; une
+# altération faite en SQL brut est détectée par `verifier_chaine_caisse`.
+
+class EcritureCaisseQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise PermissionError('Journal de caisse : aucune écriture ne se modifie.')
+
+    def delete(self):
+        raise PermissionError('Journal de caisse : aucune écriture ne se supprime.')
+
+
+class EcritureCaisse(models.Model):
+    TYPE_ENCAISSEMENT = 'encaissement'
+    TYPE_ANNULATION = 'annulation'
+    TYPES = [(TYPE_ENCAISSEMENT, 'Encaissement'), (TYPE_ANNULATION, 'Annulation')]
+
+    sequence = models.PositiveBigIntegerField(unique=True)
+    type = models.CharField(max_length=20, choices=TYPES)
+    commande = models.ForeignKey(Commande, on_delete=models.PROTECT, related_name='ecritures_caisse')
+    paiement = models.ForeignKey(
+        Paiement, on_delete=models.PROTECT, null=True, blank=True, related_name='ecritures_caisse',
+    )
+    ecriture_annulee = models.OneToOneField(
+        'self', on_delete=models.PROTECT, null=True, blank=True, related_name='annulation',
+    )
+    montant_ttc = models.DecimalField(max_digits=12, decimal_places=2)
+    montant_tva = models.DecimalField(max_digits=12, decimal_places=2)
+    methode = models.CharField(max_length=20, blank=True, default='')
+    auteur = models.CharField(max_length=254, blank=True, default='')
+    motif = models.CharField(max_length=500, blank=True, default='')
+    # Détail figé des lignes au moment de l'écriture (plat, quantité, prix, TVA).
+    lignes = models.JSONField(default=list)
+    horodatage = models.DateTimeField()
+    empreinte_precedente = models.CharField(max_length=64)
+    empreinte = models.CharField(max_length=64, unique=True)
+
+    objects = EcritureCaisseQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'ecriture_caisse'
+        ordering = ['sequence']
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise PermissionError('Journal de caisse : aucune écriture ne se modifie.')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError('Journal de caisse : aucune écriture ne se supprime.')
+
+    def __str__(self):
+        return f'Écriture n° {self.sequence} — {self.type} {self.montant_ttc} €'

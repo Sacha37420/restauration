@@ -8,6 +8,7 @@ from .views import (
     TableRestaurantViewSet, CompteClientViewSet, EmployeViewSet,
     CanalCommandeViewSet, StatutCommandeViewSet, StatutPaiementViewSet,
     CommandeViewSet, PaiementViewSet, PlageTravailViewSet, MouvementStockViewSet,
+    EcritureCaisseViewSet,
 )
 from .views_stripe import ConfigurationStripeView, CreerSessionCheckoutView, WebhookStripeView
 from .views_email import ConfigurationEmailView, TestEmailView
@@ -49,6 +50,7 @@ router.register('analyse/evenements', EvenementViewSet)
 router.register('analyse/meteo-horaire', DonneeMeteoHoraireViewSet)
 router.register('analyse/indicateurs-meteo', IndicateurMeteoConfigViewSet)
 router.register('analyse/ventes', VenteAgregeeViewSet)
+router.register('caisse/ecritures', EcritureCaisseViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),

@@ -123,6 +123,8 @@ export interface Commande {
   created_at?: string; lignes_commande?: LigneCommande[];
   canal_detail?: CanalCommande; statut_detail?: StatutCommande;
   paiement?: PaiementInline | null;
+  /** État au journal de caisse : close = encaissée (plus rien de fiscal ne se modifie). */
+  encaissement?: { close: boolean; annule: boolean; sequences: number[] };
 }
 export interface Paiement {
   id?: number; commande: number; statut: number; montant: number;
@@ -485,11 +487,11 @@ export class ApiService {
   getPaiements(): Observable<Paiement[]> {
     return this.http.get<Paiement[]>(this.url('paiements/'));
   }
-  createPaiement(data: Partial<Paiement>): Observable<Paiement> {
-    return this.http.post<Paiement>(this.url('paiements/'), data);
-  }
-  updatePaiement(id: number, data: Partial<Paiement>): Observable<Paiement> {
-    return this.http.patch<Paiement>(this.url(`paiements/${id}/`), data);
+  // Pas de création ni de modification directe d'un paiement : l'API est en lecture
+  // seule, un paiement ne change que par un encaissement journalisé.
+  /** Annulation d'un encaissement par écriture inverse (manager, motif obligatoire). */
+  annulerEncaissement(commandeId: number, motif: string): Observable<unknown> {
+    return this.http.post(this.url(`commandes/${commandeId}/annuler/`), { motif });
   }
   // Encaissement sur place par un employé (liquide, ticket resto…) — aucun frais Stripe
   confirmerPaiementSurPlace(commandeId: number, methode: string): Observable<Paiement> {

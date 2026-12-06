@@ -109,25 +109,32 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
   données d'analyse dérivées, pas des données fiscales : elles peuvent rester ainsi tant que leur source est inaltérable.
 **Tâches :**
 - [x] Ⓟ Choix de la voie : auto-attestation (2026-12-06)
-- [ ] Une commande dont le paiement est « payé » est **close** : `PUT`/`PATCH`/`DELETE` sur la commande, ses lignes ou son
-  paiement → 409 ; plus aucun `CASCADE` ni suppression possible depuis l'API sur ces données (`PROTECT`)
-- [ ] Annulation par **écriture inverse** : action `annuler` (manager) qui crée un enregistrement d'annulation de montant
+- [x] Une commande dont le paiement est « payé » est **close** : `PUT`/`PATCH`/`DELETE` sur la commande, ses lignes ou son
+  paiement → 409 (paiement : 405, l'API est en lecture seule) ; seul le statut de service reste modifiable ; l'écriture tient
+  sa commande et son paiement en `PROTECT`, le modèle refuse `save`/`delete`/`update` après création
+- [x] Annulation par **écriture inverse** : action `annuler` (manager) qui crée un enregistrement d'annulation de montant
   négatif, avec motif et auteur, sans toucher l'original
-- [ ] Journal des encaissements `EcritureCaisse` en ajout seul : un enregistrement par encaissement et par annulation
+- [x] Journal des encaissements `EcritureCaisse` en ajout seul : un enregistrement par encaissement et par annulation
   (horodatage, montant TTC, TVA, méthode, auteur, n° de séquence continu), chaîné par empreinte SHA-256 de son contenu et de
   l'empreinte précédente ; écrit dans la même transaction que le paiement (sur place, libre-service, webhook Stripe)
-- [ ] `PaiementViewSet` en lecture seule ; le menu de statut du paiement retiré de la page Commandes (remplacé par
+- [x] `PaiementViewSet` en lecture seule ; le menu de statut du paiement retiré de la page Commandes (remplacé par
   « Annuler l'encaissement », manager) ; ajout et suppression de lignes masqués sur une commande close
-- [ ] Webhook Stripe idempotent : un second événement pour une commande déjà payée ne réécrit rien
-- [ ] Commande de gestion `verifier_chaine_caisse` et endpoint manager de vérification : rend la première rupture trouvée
+- [x] Webhook Stripe idempotent : un second événement pour une commande déjà payée ne réécrit rien
+- [x] Commande de gestion `verifier_chaine_caisse` et endpoint manager de vérification : rend la première rupture trouvée
+- [x] Reprise de l'existant (migration `0027_reprise_journal_caisse`) : une écriture par paiement déjà payé, auteur `reprise`,
+  rejouable — testée par `RepriseJournalCaisseTest`
+- [x] README : section « Caisse : journal des encaissements », droits mis à jour
 **Tests à passer avant de clore le lot :**
-- [ ] `CaisseInalterableTest` : `PUT`/`PATCH`/`DELETE` d'un paiement payé, de sa commande ou d'une de ses lignes → 409, base inchangée
-- [ ] `CaisseAnnulationTest` : `annuler` crée une écriture inverse de montant négatif, l'original reste intact ; un non-manager → 403
-- [ ] `CaisseChaineTest` : chaque encaissement (sur place, libre-service, Stripe) ajoute une écriture chaînée ; séquence
+- [x] `CaisseInalterableTest` : `PUT`/`PATCH`/`DELETE` d'un paiement payé (405), de sa commande ou d'une de ses lignes (409), base inchangée
+- [x] `CaisseAnnulationTest` : `annuler` crée une écriture inverse de montant négatif, l'original reste intact ; un non-manager → 403
+- [x] `CaisseChaineTest` : chaque encaissement (sur place, libre-service, Stripe) ajoute une écriture chaînée ; séquence
   continue ; une altération en SQL brut (montant, ordre, suppression d'une ligne) est détectée par `verifier_chaine_caisse`
-- [ ] `StripeWebhookIdempotentTest` : deux `checkout.session.completed` pour la même commande → une seule écriture
+- [x] `StripeWebhookIdempotentTest` : deux `checkout.session.completed` pour la même commande → une seule écriture
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
-**Vérifié le :**
+**Vérifié le :** 2026-12-06 — non déployé. `api/test_caisse.py` : 20 tests OK en local (SQLite, réglages jetables), dont
+`RepriseJournalCaisseTest` ; suite entière 178 tests OK ; `makemigrations --check` : aucun changement. Contre-épreuve avec
+l'ancien `views.py`/`views_stripe.py` : 17 des 20 en échec (les 3 autres ne passent pas par les vues : refus ORM, reprise, annulation
+d'une commande non encaissée). `ng build` vert. Restent la suite par `deploy` (Postgres) et `run_tests`, bloqués par lab-admin#14.
 
 ## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : à faire
 **Bloqué** (2026-12-06) : code terminé et poussé, mais non déployable tant que https://github.com/Sacha37420/lab-admin/issues/14

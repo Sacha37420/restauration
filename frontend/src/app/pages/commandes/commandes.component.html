@@ -151,7 +151,10 @@
               <td>{{ l.prix_unitaire_snapshot | number:'1.2-2' }} €</td>
               <td>{{ l.quantite * l.prix_unitaire_snapshot | number:'1.2-2' }} €</td>
               <td class="actions">
-                <button class="btn btn-danger btn-sm" (click)="deleteLigne(l.id!)">✕</button>
+                @if (!estClose(selectedCommande())) {
+                  <button class="btn btn-danger btn-sm" (click)="deleteLigne(l.id!)"
+                          [attr.aria-label]="'Retirer ' + platName(l.plat)">✕</button>
+                }
               </td>
             </tr>
           }
@@ -165,7 +168,10 @@
         </tbody>
       </table>
 
-      <!-- Ajouter un plat -->
+      <!-- Ajouter un plat (impossible une fois la commande encaissée) -->
+      @if (estClose(selectedCommande())) {
+        <p class="commande-close">Commande encaissée : ses lignes et son montant ne se modifient plus.</p>
+      } @else {
       <h4>Ajouter un plat</h4>
       <form class="ligne-form" (ngSubmit)="addLigne()">
         <div class="form-row">
@@ -188,6 +194,7 @@
           </div>
         </div>
       </form>
+      }
 
       <!-- Paiement -->
       <div class="paiement-section">
@@ -205,13 +212,30 @@
             @if (selectedCommande()!.paiement!.confirme_par) {
               <span class="paiement-confirme">Encaissé par {{ selectedCommande()!.paiement!.confirme_par }}</span>
             }
-            <select class="statut-select"
-                    (change)="updateStatutPaiement(+$any($event.target).value)">
-              @for (s of statutsPaiement(); track s.id) {
-                <option [value]="s.id" [selected]="s.id === selectedCommande()!.paiement!.statut">{{ s.nom }}</option>
-              }
-            </select>
+            @if (selectedCommande()!.encaissement?.annule) {
+              <span class="badge badge-red">Encaissement annulé</span>
+            }
+            @if (selectedCommande()!.encaissement?.sequences?.length) {
+              <span class="paiement-confirme">Journal de caisse : n° {{ selectedCommande()!.encaissement!.sequences.join(', ') }}</span>
+            }
           </div>
+          <!-- Annulation par écriture inverse (manager) -->
+          @if (isManager && estClose(selectedCommande()) && !selectedCommande()!.encaissement?.annule) {
+            <form class="ligne-form" (ngSubmit)="annulerEncaissement()">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="motif-annulation">Motif de l'annulation</label>
+                  <input id="motif-annulation" [(ngModel)]="motifAnnulation" name="motifAnnulation"
+                         maxlength="500" required placeholder="Erreur de saisie, client remboursé…" />
+                </div>
+                <div class="form-group form-group-btn">
+                  <label>&nbsp;</label>
+                  <button type="submit" class="btn btn-danger"
+                          [disabled]="!motifAnnulation.trim() || annulationEnCours()">Annuler l'encaissement</button>
+                </div>
+              </div>
+            </form>
+          }
           <!-- Paiement en attente d'encaissement (ex. commande libre-service réglée sur place) -->
           @if (selectedCommande()!.paiement!.statut_detail?.nom !== 'paye'
                && selectedCommande()!.paiement!.methode !== 'stripe') {
