@@ -1,5 +1,5 @@
 """Reprise de l'existant : une écriture d'encaissement par paiement déjà
-« payé » avant l'ouverture du journal (lot 5), dans l'ordre chronologique des
+« payé » (libellé 'paye' ou ancien 'payé') avant l'ouverture du journal (lot 5), dans l'ordre chronologique des
 paiements, horodatée à la reprise et marquée comme telle dans `motif`.
 
 Sans elle, `verifier_chaine_caisse` signalerait chaque ancien paiement comme
@@ -34,7 +34,7 @@ def reprendre(apps, schema_editor):
     precedente = derniere.empreinte if derniere else GENESE
     maintenant = timezone.now()
 
-    for p in Paiement.objects.filter(statut__nom='paye').order_by('created_at', 'pk'):
+    for p in Paiement.objects.filter(statut__nom__in=('paye', 'payé')).order_by('created_at', 'pk'):
         if p.pk in deja:
             continue
         lignes = []

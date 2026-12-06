@@ -151,7 +151,7 @@ class WebhookStripeView(APIView):
         except Commande.DoesNotExist:
             return
         deja = Paiement.objects.filter(commande=commande,
-                                       statut__nom=constants.STATUT_PAIEMENT_PAYE).first()
+                                       statut__nom__in=constants.STATUTS_PAIEMENT_PAYE).first()
         if deja:
             logger.info('Webhook Stripe : commande %s déjà payée, événement ignoré.', commande_id)
             return

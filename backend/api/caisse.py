@@ -181,7 +181,7 @@ def est_close(commande) -> bool:
     from .models import EcritureCaisse, Paiement
     return (EcritureCaisse.objects.filter(commande=commande).exists()
             or Paiement.objects.filter(commande=commande,
-                                       statut__nom=constants.STATUT_PAIEMENT_PAYE).exists())
+                                       statut__nom__in=constants.STATUTS_PAIEMENT_PAYE).exists())
 
 
 # ── Vérification ─────────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ def verifier_chaine() -> dict:
 
     # Un encaissement sans écriture : écriture supprimée (y compris la dernière
     # de la chaîne, que le chaînage seul ne voit pas) ou paiement forcé à « payé ».
-    orphelin = (Paiement.objects.filter(statut__nom=constants.STATUT_PAIEMENT_PAYE)
+    orphelin = (Paiement.objects.filter(statut__nom__in=constants.STATUTS_PAIEMENT_PAYE)
                 .exclude(ecritures_caisse__type=EcritureCaisse.TYPE_ENCAISSEMENT)
                 .order_by('pk').first())
     if orphelin:

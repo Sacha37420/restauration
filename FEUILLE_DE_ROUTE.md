@@ -105,6 +105,9 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 - `PaiementViewSet` accepte `POST`/`PATCH` de tout employé, et la page Commandes propose un menu de statut du paiement :
   n'importe quel rôle peut passer un paiement à « payé » sans encaissement tracé.
 - Le webhook Stripe fait un `update_or_create` sur le paiement (`views_stripe.py`), donc il réécrit une ligne existante.
+- La base en service porte **deux** statuts « payé » : `payé` (ancien libellé accentué, 4 paiements, 20 €) et `paye`
+  (libellé du code, 2 paiements, 5 €) — relevé le 2026-12-06 par `sql`. Le code ne comparait qu'à `paye` : analyses de
+  ventes et factures ignoraient les 4 anciens.
 - Les ventes agrégées (`VenteAgregee`, `ventes.py:61,149`) sont recalculées par suppression puis reconstruction. Ce sont des
   données d'analyse dérivées, pas des données fiscales : elles peuvent rester ainsi tant que leur source est inaltérable.
 **Tâches :**
@@ -123,6 +126,9 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 - [x] Commande de gestion `verifier_chaine_caisse` et endpoint manager de vérification : rend la première rupture trouvée
 - [x] Reprise de l'existant (migration `0027_reprise_journal_caisse`) : une écriture par paiement déjà payé, auteur `reprise`,
   rejouable — testée par `RepriseJournalCaisseTest`
+- [x] Les deux libellés reconnus (`constants.STATUTS_PAIEMENT_PAYE`) par la reprise et les contrôles de caisse ; migration
+  `0028_normaliser_statut_paye` : les paiements `payé` passent au statut `paye` (montants intacts), l'ancien statut est retiré
+  — testée par `RepriseJournalCaisseTest.test_normalisation_du_statut_paye`
 - [x] README : section « Caisse : journal des encaissements », droits mis à jour
 **Tests à passer avant de clore le lot :**
 - [x] `CaisseInalterableTest` : `PUT`/`PATCH`/`DELETE` d'un paiement payé (405), de sa commande ou d'une de ses lignes (409), base inchangée
@@ -131,10 +137,11 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
   continue ; une altération en SQL brut (montant, ordre, suppression d'une ligne) est détectée par `verifier_chaine_caisse`
 - [x] `StripeWebhookIdempotentTest` : deux `checkout.session.completed` pour la même commande → une seule écriture
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
-**Vérifié le :** 2026-12-06 — non déployé. `api/test_caisse.py` : 20 tests OK en local (SQLite, réglages jetables), dont
-`RepriseJournalCaisseTest` ; suite entière 178 tests OK ; `makemigrations --check` : aucun changement. Contre-épreuve avec
+**Vérifié le :** 2026-12-06 — non déployé. `api/test_caisse.py` : 21 tests OK en local (SQLite, réglages jetables), dont
+`RepriseJournalCaisseTest` ; suite entière 179 tests OK ; `makemigrations --check` : aucun changement. Contre-épreuve avec
 l'ancien `views.py`/`views_stripe.py` : 17 des 20 en échec (les 3 autres ne passent pas par les vues : refus ORM, reprise, annulation
-d'une commande non encaissée). `ng build` vert. Restent la suite par `deploy` (Postgres) et `run_tests`, bloqués par lab-admin#14.
+d'une commande non encaissée). `ng build` vert. Essai `dev-sacha` : migrations 0026 et 0027 appliquées sur Postgres (`django_migrations` du schéma `restauration__essai`),
+`/api/caisse/ecritures/` et `/verifier/` en 403 sans jeton (route présente). Restent la suite par `deploy` (Postgres) et `run_tests`, bloqués par lab-admin#14.
 
 ## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : à faire
 **Bloqué** (2026-12-06) : code terminé et poussé, mais non déployable tant que https://github.com/Sacha37420/lab-admin/issues/14

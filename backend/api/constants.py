@@ -15,6 +15,9 @@ STATUT_CMD_EN_PREPARATION = 'en_preparation'
 # Statuts de paiement
 STATUT_PAIEMENT_EN_ATTENTE = 'en_attente'
 STATUT_PAIEMENT_PAYE = 'paye'
+# Libellés « payé » rencontrés en base : 'payé' (accentué) vient d'un ancien code,
+# normalisé vers 'paye' par la migration 0028 ; reconnu partout par sûreté.
+STATUTS_PAIEMENT_PAYE = ('paye', 'payé')
 
 # Descriptions par défaut (utilisées par get_or_create si l'entité manque)
 DESC_CANAL_SUR_PLACE = 'Commande passée en salle'

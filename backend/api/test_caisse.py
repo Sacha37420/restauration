@@ -339,24 +339,45 @@ class RepriseJournalCaisseTest(TransactionTestCase):
         paye, _ = StatutP.objects.get_or_create(nom='paye', defaults={'description': 'x'})
         attente, _ = StatutP.objects.get_or_create(nom='en_attente', defaults={'description': 'x'})
         plat = PlatH.objects.create(nom='Soupe', prix_unitaire=Decimal('5.50'), taux_tva=Decimal('10'))
+        paye_accent, _ = StatutP.objects.get_or_create(nom='payé', defaults={'description': 'x'})
         payees = []
-        for i, st in enumerate([paye, attente, paye]):
+        for i, st in enumerate([paye, attente, paye_accent, paye]):
             c = CommandeH.objects.create(canal=canal, statut=sc, numero_table=i)
             LigneH.objects.create(commande=c, plat=plat, quantite=2, prix_unitaire_snapshot=Decimal('5.50'))
             PaiementH.objects.create(commande=c, statut=st, montant=Decimal('11.00'), methode='espèces')
-            if st == paye:
+            if st in (paye, paye_accent):
                 payees.append(c.pk)
 
         ex = MigrationExecutor(connection)
         ex.migrate(self.apres)
         self.assertEqual(sorted(EcritureCaisse.objects.values_list('commande_id', flat=True)), payees)
-        self.assertEqual(list(EcritureCaisse.objects.values_list('sequence', flat=True)), [1, 2])
+        self.assertEqual(list(EcritureCaisse.objects.values_list('sequence', flat=True)), [1, 2, 3])
         self.assertTrue(all(e.auteur == 'reprise' for e in EcritureCaisse.objects.all()))
-        self.assertEqual(caisse.verifier_chaine(), {'ok': True, 'nb_ecritures': 2, 'rupture': None})
+        self.assertEqual(caisse.verifier_chaine(), {'ok': True, 'nb_ecritures': 3, 'rupture': None})
 
         # Rejouable : revenir avant 0027 ne vide rien (noop) et la rejouer n'ajoute rien.
         ex = MigrationExecutor(connection)
         ex.migrate(self.avant)
         ex = MigrationExecutor(connection)
         ex.migrate(self.apres)
-        self.assertEqual(EcritureCaisse.objects.count(), 2)
+        self.assertEqual(EcritureCaisse.objects.count(), 3)
+
+    def test_normalisation_du_statut_paye(self):
+        ex = MigrationExecutor(connection)
+        ex.migrate(self.apres)
+        apps = ex.loader.project_state(self.apres).apps
+        StatutP = apps.get_model('api', 'StatutPaiement')
+        canal = apps.get_model('api', 'CanalCommande').objects.create(nom='c_n', description='x')
+        sc = apps.get_model('api', 'StatutCommande').objects.create(nom='s_n', description='x')
+        CommandeH = apps.get_model('api', 'Commande')
+        PaiementH = apps.get_model('api', 'Paiement')
+        accent, _ = StatutP.objects.get_or_create(nom='payé', defaults={'description': 'x'})
+        c = CommandeH.objects.create(canal=canal, statut=sc)
+        p = PaiementH.objects.create(commande=c, statut=accent, montant=Decimal('5.00'), methode='espèces')
+
+        ex = MigrationExecutor(connection)
+        ex.migrate([('api', '0028_normaliser_statut_paye')])
+        paiement = Paiement.objects.get(pk=p.pk)
+        self.assertEqual(paiement.statut.nom, 'paye')
+        self.assertEqual(paiement.montant, Decimal('5.00'))
+        self.assertFalse(StatutPaiement.objects.filter(nom='payé').exists())

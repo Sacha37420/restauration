@@ -738,7 +738,7 @@ class CommandeViewSet(viewsets.ModelViewSet):
         paiement = (Paiement.objects.select_for_update().filter(commande=commande)
                     .select_related('statut').first())
         if paiement:
-            if paiement.statut.nom == constants.STATUT_PAIEMENT_PAYE:
+            if paiement.statut.nom in constants.STATUTS_PAIEMENT_PAYE:
                 return Response({'detail': 'Cette commande est déjà réglée.'},
                                 status=status.HTTP_400_BAD_REQUEST)
             if paiement.methode == 'stripe':
