@@ -93,7 +93,9 @@ développeur, pour avancer le lot 5.
 `test_purge_en_echec_ne_casse_pas_la_mise_a_jour`), comme attendu. `ng build` vert. Essai `dev-sacha` construit : `/plats` en 200, le
 bundle servi porte `photo_file`, `/api/plats/` en 403 sans jeton. Restent la suite par `deploy` (Postgres), `run_tests` et l'essai en navigateur.
 
-## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : en cours
+## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : à faire
+**En attente** (2026-12-06) : code terminé et poussé (`05fa797`, `6ed32f5`) ; reste le déploiement, bloqué par
+https://github.com/Sacha37420/lab-admin/issues/14. Remis à « à faire » sur décision du développeur, pour avancer le lot 8.
 **Objectif :** l'app est de fait un logiciel de caisse. Voie retenue par le développeur le 2026-12-06 :
 **auto-attestation de l'éditeur** (attestation individuelle, art. 286 I 3° bis CGI). La loi de finances 2025 (art. 43)
 l'avait supprimée ; la loi de finances 2026 (loi n° 2026-103, art. 125) l'a rétablie. À revérifier sur le site de la DGFiP
@@ -140,7 +142,7 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 **Vérifié le :** 2026-12-06 — non déployé. `api/test_caisse.py` : 21 tests OK en local (SQLite, réglages jetables), dont
 `RepriseJournalCaisseTest` ; suite entière 179 tests OK ; `makemigrations --check` : aucun changement. Contre-épreuve avec
 l'ancien `views.py`/`views_stripe.py` : 17 des 20 en échec (les 3 autres ne passent pas par les vues : refus ORM, reprise, annulation
-d'une commande non encaissée). `ng build` vert. Essai `dev-sacha` : migrations 0026 et 0027 appliquées sur Postgres (`django_migrations` du schéma `restauration__essai`),
+d'une commande non encaissée). `ng build` vert. Essai `dev-sacha` : migrations 0026, 0027 et 0028 appliquées sur Postgres (`django_migrations` du schéma `restauration__essai`),
 `/api/caisse/ecritures/` et `/verifier/` en 403 sans jeton (route présente). Restent la suite par `deploy` (Postgres) et `run_tests`, bloqués par lab-admin#14.
 
 ## Lot 6 — Gabarit front, documentation et chemin à portes   ·   statut : à faire
@@ -196,22 +198,34 @@ déchiffrement échouait : faire tourner `SECRET_KEY` détruisait en silence les
   `SECRET_KEY` sans perte ; clé absente des réponses de l'API
 **Vérifié le :** 2026-11-01 — non déployé. `bash chantiers/tests/essai.sh restauration` : 151 tests OK (11 dans `api/test_coffre.py`, joués aussi seuls) ; `makemigrations --check` : aucun changement. Les réponses gardaient alors le masque `••••••••` + 4 derniers caractères (8 pour Stripe) ; depuis `cc3268e` (en service le 2026-11-01), le masque seul ; une valeur indéchiffrable y donne désormais `''` au lieu d'un suffixe de texte chiffré.
 
-## Lot 8 — Caisse : clôtures, archives et attestation   ·   statut : à faire
+## Lot 8 — Caisse : clôtures, archives et attestation   ·   statut : en cours
 **Objectif :** compléter l'auto-attestation (lot 5) par les conditions de **C**onservation et d'**A**rchivage, et
-rédiger l'attestation individuelle de l'éditeur.
+rédiger l'attestation individuelle de l'éditeur. S'appuie sur le journal du lot 5 (code poussé, pas encore déployé).
+**Constat [C] :** `TIME_ZONE` n'est pas réglé (`config/settings.py`) : Django prend `America/Chicago`. Une journée de caisse
+découpée dans ce fuseau commencerait à 7 h, heure de Paris. Les clôtures utilisent donc un fuseau explicite
+(`CAISSE_FUSEAU`, `Europe/Paris` par défaut) ; le réglage global n'est pas modifié ici.
 **Tâches :**
-- [ ] Clôture journalière (Z) : totaux du jour par TVA et par méthode, **grand total perpétuel**, chaînée par empreinte à
-  la clôture précédente ; clôtures mensuelle et annuelle cumulatives ; une écriture postérieure à une clôture ne la modifie pas
-- [ ] Archive d'une période close : export (JSON + CSV) des écritures et clôtures avec son empreinte, déposé dans `storage`
-  (jamais en base ni sur un volume) ; vérifiable hors de l'app
-- [ ] Conservation 6 ans : aucune purge des écritures, clôtures et factures ; le dire dans le README
+- [ ] Clôture journalière (Z) `ClotureCaisse` : écritures non encore clôturées jusqu'au jour J inclus (fuseau de caisse),
+  totaux TTC et TVA, ventilation par taux et par méthode, nombre d'écritures, première et dernière séquence,
+  **grand total perpétuel** ; chaînée par empreinte SHA-256 à la clôture précédente ; ajout seul comme le journal
+- [ ] Clôtures mensuelle et annuelle : cumul des clôtures de la période, possibles une fois la période échue et toutes ses
+  écritures clôturées ; une clôture déjà faite pour une période est refusée (409)
+- [ ] `cloturer_caisse` (commande de gestion, à lancer chaque jour) et endpoints manager : clôturer les journées échues,
+  clôturer un mois ou une année ; vérification de chaîne étendue aux clôtures
+- [ ] Archive d'une période close (clôture mensuelle ou annuelle) : JSON (écritures, clôtures, empreinte de l'archive) et CSV
+  des écritures, déposés dans `storage` (jamais en base ni sur un volume) ; `ArchiveCaisse` garde le chemin et l'empreinte ;
+  téléchargement manager ; recalcul de l'empreinte hors de l'app décrit dans la documentation
+- [ ] Page « Caisse » (manager, section Administration) : clôtures, vérification, archives
+- [ ] Conservation 6 ans : aucune purge des écritures, clôtures, archives et factures ; le dire dans le README
 - [ ] Modèle d'attestation individuelle de l'éditeur (`docs/attestation-caisse.md`) : version du logiciel, conditions
   remplies, renvoi aux tests ; à signer par le développeur, pas par l'IA
 **Tests à passer avant de clore le lot :**
-- [ ] `ClotureCaisseTest` : la clôture Z donne les bons totaux et le bon grand total ; chaînage vérifié ; une clôture ne se
-  modifie ni ne se supprime (409)
-- [ ] `ArchiveCaisseTest` : l'archive contient toutes les écritures de la période et son empreinte se recalcule à l'identique ;
-  `storage` simulé
+- [ ] `ClotureCaisseTest` : la clôture Z donne les bons totaux, ventilations et grand total (annulations comprises) ; journée
+  découpée dans le fuseau de caisse ; seconde clôture du même jour → 409 ; mensuelle et annuelle cumulent ; chaînage des
+  clôtures vérifié, altération en SQL brut détectée ; une clôture ne se modifie ni ne se supprime
+- [ ] `ArchiveCaisseTest` (`storage` simulé) : l'archive contient toutes les écritures et clôtures de la période et son
+  empreinte se recalcule à l'identique ; période non close → 409 ; `storage` en échec → 502 sans `ArchiveCaisse` ; non-manager → 403
+- [ ] `ng build` vert
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
 **Vérifié le :**
 
