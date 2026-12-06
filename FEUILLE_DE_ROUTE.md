@@ -66,27 +66,34 @@ Contre-épreuve : les 13 nouveaux tests joués sur l'ancien `views_users.py` →
 **Vérifié le :** 2026-10-31 — `docker compose config -q` valide, sans montage `/app`. **Mis en service le 2026-10-31** (chantier « urgences ») : image construite pendant que l'ancienne tournait, `scripts/app-test.sh` vert sur cette image, puis `up -d --no-build` ; test de cloisonnement par `lab-runner` vert après déploiement.
 2026-11-08 : `docker inspect restauration-backend` ne montre toujours aucun montage (conteneur du 2026-11-01).
 
-## Lot 4 — Envoi de la photo d'un plat depuis l'interface   ·   statut : en cours
+## Lot 4 — Envoi de la photo d'un plat depuis l'interface   ·   statut : à faire
+**En attente** (2026-12-06) : code terminé et poussé (`7e22e55`) ; reste le déploiement (bloqué par
+https://github.com/Sacha37420/lab-admin/issues/14) et l'essai en navigateur réel. Remis à « à faire » sur décision du
+développeur, pour avancer le lot 5.
 **Objectif :** un manager ajoute ou remplace la photo d'un plat depuis la page Plats, sans passer par l'API.
 **Constat [C] :**
 - Le backend accepte `photo_file` (`serializers.py:250`), mais `frontend/src/app/core/api.service.ts:90` ne connaît que `photo`.
 - `updatePlat` envoie un `PUT` ; le bouton Activer/Désactiver n'envoie que `{actif}` : un `PUT` incomplet est refusé (400).
 - Un échec de `storage` à l'envoi n'est pas rattrapé : erreur 500 sans message.
 **Tâches :**
-- [ ] `updatePlat` en `PATCH` (mise à jour partielle : bouton Activer/Désactiver, formulaire)
-- [ ] Page Plats : champ fichier (images seulement) avec aperçu dans la fenêtre d'édition, vignette de la photo sur chaque
-  carte ; envoi en multipart (`FormData`) quand un fichier est choisi, en JSON sinon ; erreur d'enregistrement affichée
-- [ ] Backend : un échec de `storage` à l'envoi répond 502 avec un message, sans créer ni modifier le plat
+- [x] `updatePlat` en `PATCH` (mise à jour partielle : bouton Activer/Désactiver, formulaire)
+- [x] Page Plats : champ fichier (images seulement) avec aperçu dans la fenêtre d'édition, vignette de la photo sur chaque
+  carte ; envoi en multipart (`FormData`) quand un fichier est choisi, en JSON sinon ; erreur d'enregistrement affichée ; selects en `[ngValue]` (recette, catégorie et sous-catégorie arrivaient
+  en chaînes, `"null"` compris, et le filtre des sous-catégories ne trouvait rien)
+- [x] Backend : un échec de `storage` à l'envoi répond 502 avec un message, sans créer ni modifier le plat
 **Tests à passer avant de clore le lot :**
-- [ ] `PlatPhotoTest` (`storage` simulé) : création multipart comme l'envoie le front (`recette` vide, booléens en texte) → 201
+- [x] `PlatPhotoTest` (`storage` simulé) : création multipart comme l'envoie le front (`recette` vide, booléens en texte) → 201
   et photo déposée ; remplacement par `PATCH` multipart → nouvelle photo, ancienne supprimée ; `PATCH` JSON `{actif}` → 200
   sans toucher la photo ; `storage` en échec → 502, base inchangée ; serveur ou cuisinier → 403
-- [ ] `ng build` vert
+- [x] `ng build` vert
 - [ ] En navigateur réel : la photo envoyée s'affiche sur `/commander` sans connexion (à faire par le développeur après
   déploiement : l'essai n'a pas le compte de service `restauration-admin` qui écrit dans `storage`)
-**Vérifié le :**
+**Vérifié le :** 2026-12-06 — non déployé. `PlatPhotoTest` 7/7 en local (SQLite, réglages jetables) ; suite entière 158 tests OK ;
+`makemigrations --check` : aucun changement. Contre-épreuve sur l'ancien `views.py` : 2 erreurs (`test_storage_en_echec_502_base_inchangee`,
+`test_purge_en_echec_ne_casse_pas_la_mise_a_jour`), comme attendu. `ng build` vert. Essai `dev-sacha` construit : `/plats` en 200, le
+bundle servi porte `photo_file`, `/api/plats/` en 403 sans jeton. Restent la suite par `deploy` (Postgres), `run_tests` et l'essai en navigateur.
 
-## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : à faire
+## Lot 5 — Caisse : inaltérabilité et chaînage des encaissements   ·   statut : en cours
 **Objectif :** l'app est de fait un logiciel de caisse. Voie retenue par le développeur le 2026-12-06 :
 **auto-attestation de l'éditeur** (attestation individuelle, art. 286 I 3° bis CGI). La loi de finances 2025 (art. 43)
 l'avait supprimée ; la loi de finances 2026 (loi n° 2026-103, art. 125) l'a rétablie. À revérifier sur le site de la DGFiP
@@ -95,6 +102,8 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 **Constat [C] :**
 - `CommandeViewSet` et `PaiementViewSet` sont des `ModelViewSet` libres (`views.py:576,745`) : un paiement encaissé se
   modifie ou se supprime ; `Paiement.commande` et `LigneCommande.commande` sont en `CASCADE`.
+- `PaiementViewSet` accepte `POST`/`PATCH` de tout employé, et la page Commandes propose un menu de statut du paiement :
+  n'importe quel rôle peut passer un paiement à « payé » sans encaissement tracé.
 - Le webhook Stripe fait un `update_or_create` sur le paiement (`views_stripe.py`), donc il réécrit une ligne existante.
 - Les ventes agrégées (`VenteAgregee`, `ventes.py:61,149`) sont recalculées par suppression puis reconstruction. Ce sont des
   données d'analyse dérivées, pas des données fiscales : elles peuvent rester ainsi tant que leur source est inaltérable.
@@ -107,6 +116,8 @@ couvre la **C**onservation, l'**A**rchivage et l'attestation.
 - [ ] Journal des encaissements `EcritureCaisse` en ajout seul : un enregistrement par encaissement et par annulation
   (horodatage, montant TTC, TVA, méthode, auteur, n° de séquence continu), chaîné par empreinte SHA-256 de son contenu et de
   l'empreinte précédente ; écrit dans la même transaction que le paiement (sur place, libre-service, webhook Stripe)
+- [ ] `PaiementViewSet` en lecture seule ; le menu de statut du paiement retiré de la page Commandes (remplacé par
+  « Annuler l'encaissement », manager) ; ajout et suppression de lignes masqués sur une commande close
 - [ ] Webhook Stripe idempotent : un second événement pour une commande déjà payée ne réécrit rien
 - [ ] Commande de gestion `verifier_chaine_caisse` et endpoint manager de vérification : rend la première rupture trouvée
 **Tests à passer avant de clore le lot :**
