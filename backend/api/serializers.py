@@ -1,4 +1,5 @@
 import json
+from urllib.parse import urlsplit
 
 from django.urls import reverse
 from rest_framework import serializers
@@ -45,6 +46,15 @@ class SousCategoriePlatSerializer(serializers.ModelSerializer):
         fields = ['id', 'categorie', 'nom', 'ordre', 'categorie_detail']
 
 
+def url_web(url: str) -> bool:
+    """Adresse http(s) avec un hôte, sans identifiants dans l'adresse."""
+    try:
+        p = urlsplit(url)
+        return p.scheme in ('http', 'https') and bool(p.hostname) and not p.username and not p.password
+    except ValueError:
+        return False
+
+
 class FournisseurSerializer(serializers.ModelSerializer):
     """Le mot de passe n'est jamais renvoyé, même masqué : les derniers caractères
     d'un mot de passe sont déjà une fuite. Le client sait seulement s'il est défini.
@@ -65,6 +75,15 @@ class FournisseurSerializer(serializers.ModelSerializer):
                   'url', 'identifiant', 'mot_de_passe', 'mot_de_passe_defini',
                   'code_postal', 'session_state', 'session_memorisee',
                   'robot_pret', 'rattachement_auto']
+
+    def validate_url(self, valeur):
+        """Le robot ouvre cette adresse dans un navigateur du serveur : seulement une page web
+        (http ou https), jamais un fichier local (`file://`) ni un autre schéma."""
+        valeur = (valeur or '').strip()
+        if valeur and not url_web(valeur):
+            raise serializers.ValidationError(
+                "Adresse attendue : une page web commençant par https:// (ou http://).")
+        return valeur
 
     def validate_session_state(self, valeur):
         """Un état de navigateur illisible ferait échouer chaque synchro, avec une erreur
@@ -319,6 +338,9 @@ class LigneCommandeCreateSerializer(serializers.ModelSerializer):
         model = LigneCommande
         fields = ['id', 'plat', 'quantite', 'prix_unitaire_snapshot']
         read_only_fields = ['prix_unitaire_snapshot']
+        # Une quantité nulle ou négative ferait baisser (ou rendre négatif) le total
+        # encaissé puis inscrit au journal de caisse ; bornée aussi en haut (entier SQL).
+        extra_kwargs = {'quantite': {'min_value': 1, 'max_value': 999}}
 
 
 class CommandeSerializer(serializers.ModelSerializer):

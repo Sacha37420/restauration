@@ -65,8 +65,9 @@ def public_plat_photo(request, plat_id):
 
     try:
         upstream = storage_client.download(plat.photo_path)
-    except storage_client.StorageClientError as exc:
-        return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+    except storage_client.StorageClientError:
+        # Route publique : jamais le détail de l'erreur (adresses internes, réponse de Keycloak).
+        return Response({'detail': 'Photo momentanément indisponible.'}, status=status.HTTP_502_BAD_GATEWAY)
 
     response = StreamingHttpResponse(
         upstream.iter_content(chunk_size=8192),
@@ -122,7 +123,11 @@ def public_commande_detail(request, commande_id):
         ),
         pk=commande_id,
     )
-    return Response(CommandeDetailSerializer(commande).data)
+    data = CommandeDetailSerializer(commande).data
+    if data.get('paiement'):
+        # Route anonyme : l'identifiant de l'employé qui a encaissé ne sort pas.
+        data['paiement']['confirme_par'] = ''
+    return Response(data)
 
 
 @api_view(['POST'])

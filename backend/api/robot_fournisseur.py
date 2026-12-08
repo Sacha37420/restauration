@@ -34,6 +34,7 @@ from .robot_mistral import (
     analyser_obstacles, analyser_connexion, analyser_navigation, analyser_extraction,
     rapprocher_produits,
 )
+from .serializers import url_web
 
 # Garde-fous : un site mal compris ne doit jamais faire tourner le robot indéfiniment.
 MAX_ETAPES_NAVIGATION = 6
@@ -700,6 +701,9 @@ def synchroniser(synchro_id):
     try:
         if not fournisseur.url:
             raise RobotErreur("Aucune URL n'est renseignée pour ce fournisseur.")
+        if not url_web(fournisseur.url):
+            # Une adresse enregistrée avant le contrôle du sérialiseur (file://…) n'est jamais ouverte.
+            raise RobotErreur("L'URL du fournisseur doit être une page web (https://…).")
 
         session = db(_charger_session, fournisseur, synchro)
         if session:

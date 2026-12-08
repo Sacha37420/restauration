@@ -142,6 +142,16 @@ class CommandePubliqueSecurityTest(APITestCase):
         r = self.client.post(f'/api/public/commandes/{cmd_id}/lignes/', {'plat': self.plat.id, 'quantite': 1}, format='json')
         self.assertEqual(r.status_code, status.HTTP_409_CONFLICT)
 
+    def test_quantite_nulle_negative_ou_demesuree_refusee(self):
+        # Rapport de sécurité du 2026-12-09 : une quantité négative baissait le total encaissé.
+        r = self.client.post('/api/public/commandes/', {'numero_table': 3}, format='json')
+        cmd_id = r.data['id']
+        for quantite in (0, -2, 1000):
+            r = self.client.post(f'/api/public/commandes/{cmd_id}/lignes/',
+                                 {'plat': self.plat.id, 'quantite': quantite}, format='json')
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST, quantite)
+        self.assertFalse(LigneCommande.objects.filter(commande_id=cmd_id).exists())
+
 
 class ApiProtegeeTest(APITestCase):
     """#2 — l'API métier reste protégée (401/403 sans token Keycloak)."""
@@ -1477,6 +1487,24 @@ class SessionFournisseurTest(APITestCase):
         return self.client.put(f'/api/fournisseurs/{self.fournisseur.id}/',
                                {'nom': 'Auchan', 'url': 'https://auchan.example', **champs},
                                format='json')
+
+    def test_url_hors_page_web_refusee(self):
+        # Rapport de sécurité du 2026-12-09 : le robot ouvre cette adresse dans le navigateur
+        # du serveur ; un `file://` lui faisait lire un fichier local.
+        for url in ('file:///etc/passwd', 'javascript:alert(1)', 'https://', 'https://u:p@auchan.example'):
+            r = self._put(url=url)
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST, url)
+            self.assertIn('url', r.data)
+        self.fournisseur.refresh_from_db()
+        self.assertEqual(self.fournisseur.url, 'https://auchan.example')
+        self.assertEqual(self._put(url='').status_code, status.HTTP_200_OK)   # vide : permis
+
+    def test_robot_refuse_une_url_hors_page_web(self):
+        from .serializers import url_web
+        self.assertTrue(url_web('https://auchan.example/drive'))
+        self.assertTrue(url_web('http://auchan.example'))
+        for url in ('file:///proc/self/environ', 'chrome://settings', 'ftp://auchan.example', 'auchan.example'):
+            self.assertFalse(url_web(url), url)
 
     def test_session_enregistree_et_jamais_renvoyee(self):
         etat = json.dumps({'cookies': [{'name': 'store', 'value': 'sorigny'}], 'origins': []})
