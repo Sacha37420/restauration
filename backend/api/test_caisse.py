@@ -150,6 +150,14 @@ class CommandePubliqueSansEmployeTest(_Base):
         self.assertTrue(r.data['encaissement']['close'])
 
 
+class EnTeteNosniffTest(_Base):
+    """Rapport de sécurité du 2026-12-09 : pas de SecurityMiddleware, donc pas de nosniff."""
+
+    def test_reponse_api_porte_nosniff(self):
+        r = APIClient().get('/api/public/commandes/0/')
+        self.assertEqual(r.headers.get('X-Content-Type-Options'), 'nosniff')
+
+
 class CaisseAnnulationTest(_Base):
 
     def setUp(self):
