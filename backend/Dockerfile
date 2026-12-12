@@ -13,4 +13,6 @@ COPY . .
 EXPOSE 8000
 # gunicorn et non runserver (serveur de développement). Réglages et raisons :
 # gunicorn.conf.py.
-CMD ["sh", "-c", "python manage.py migrate --no-input && exec gunicorn -c gunicorn.conf.py config.wsgi:application"]
+# `enregistrer_ia` envoie lab-ai.json à oauth-hub (IA du lab, chantier « modal-ia ») :
+# son échec ne bloque pas le démarrage ; celui de `migrate`, si.
+CMD ["sh", "-c", "python manage.py migrate --no-input && { python manage.py enregistrer_ia || true; } && exec gunicorn -c gunicorn.conf.py config.wsgi:application"]

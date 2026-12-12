@@ -265,6 +265,13 @@ class SynchroCatalogue(models.Model):
     ingredients_crees = models.IntegerField(default=0)
     articles_ignores = models.IntegerField(default=0)
     journal = models.JSONField(default=list, blank=True)
+    # IA du lab (chantier « modal-ia ») : `sub` Keycloak de la personne qui a lancé la
+    # synchronisation — le robot paie l'IA en son nom (`on_behalf_of`). Vide pour les
+    # synchronisations antérieures.
+    owner_sub = models.CharField(max_length=255, blank=True, default='')
+    # Code d'une erreur de l'IA (`ai_not_ready`, `ai_budget`, `ai_warming`…), vide sinon :
+    # même code que la réponse d'une vue.
+    code_erreur = models.CharField(max_length=40, blank=True, default='')
     demarre_le = models.DateTimeField(default=timezone.now)
     termine_le = models.DateTimeField(null=True, blank=True)
 
@@ -545,6 +552,13 @@ class Commande(models.Model):
     numero_table = models.IntegerField(null=True, blank=True)
     # Email facultatif fourni par le client (page /commander) pour recevoir la facture.
     email_client = models.CharField(max_length=254, blank=True, default='')
+    # Empreinte (sha256, hexadécimal) du jeton de la commande publique : le jeton lui-même
+    # (`secrets.token_urlsafe(32)`) n'est rendu qu'une fois, à la création par la page
+    # /commander, et jamais gardé en clair. Sans lui, les routes /api/public/commandes/<id>/…
+    # refusent la commande : l'id séquentiel ne suffit plus. NULL pour une commande créée
+    # par le personnel, ou publique créée avant ce champ (plus modifiable publiquement).
+    jeton_public_empreinte = models.CharField(
+        max_length=64, unique=True, null=True, blank=True, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -681,35 +695,6 @@ class ConfigurationEmail(models.Model):
 DEFAULT_PROMPT_AGENT = prompts.DEFAUT_EVENEMENTS
 
 
-class ConfigurationMistral(models.Model):
-    """Accès à l'API Mistral, PARTAGÉ par tous ses usages.
-
-    La clé et le modèle vivaient auparavant dans ConfigurationAgentEvenements, du temps
-    où Mistral ne servait qu'au calendrier. Ils sont désormais utilisés par trois usages
-    (robot fournisseur, génération de recettes, événements) : les laisser dans la config
-    d'un seul d'entre eux n'avait plus de sens.
-    """
-    actif = models.BooleanField(default=False)
-    api_key = EncryptedTextField(blank=True, default='')
-    modele = models.CharField(max_length=50, default='mistral-large-latest')
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'configuration_mistral'
-
-    def save(self, *args, **kwargs):
-        self.pk = 1
-        super().save(*args, **kwargs)
-
-    @classmethod
-    def get(cls):
-        obj, _ = cls.objects.get_or_create(pk=1)
-        return obj
-
-    def __str__(self):
-        return 'Configuration Mistral'
-
-
 class PromptMistral(models.Model):
     """Surcharge du prompt d'un usage. Absent = on utilise le défaut du code (prompts.py).
 
@@ -742,8 +727,8 @@ class PromptMistral(models.Model):
 
 class ConfigurationAgentEvenements(models.Model):
     """Paramètres PROPRES à l'agent calendrier : la ville et la période ciblées.
-    La clé API, le modèle et l'activation vivent dans ConfigurationMistral ; le prompt
-    dans PromptMistral."""
+    L'IA est celle du lab (Modal, par oauth-hub, chantier « modal-ia ») ; le prompt
+    vit dans PromptMistral."""
     ville = models.CharField(max_length=120, blank=True, default='')
     mois = models.IntegerField(null=True, blank=True)   # 1-12, optionnel
     annee = models.IntegerField(null=True, blank=True)

@@ -3,9 +3,10 @@ import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 import {
   ApiService, ConfigurationStripe, ConfigurationEmail,
-  ConfigurationAgentEvenements, ConfigurationMeteo, ConfigurationMistral, PromptMistral,
+  ConfigurationAgentEvenements, ConfigurationMeteo, PromptMistral,
 } from '../../core/api.service';
 import { labEnv } from '../../core/env';
+import { iaManageUrl } from '../../core/ia';
 
 
 @Component({
@@ -44,15 +45,9 @@ export class ParametresComponent implements OnInit {
   testResult = signal<string | null>(null);
   testError = signal<string | null>(null);
 
-  // ── Mistral : accès partagé par les 3 usages ──
-  mistralForm: ConfigurationMistral = {
-    actif: false, api_key: '', modele: 'mistral-large-latest',
-  };
-  mistralUpdatedAt = signal<string | null>(null);
-  mistralSaving = signal(false);
+  // ── IA du lab : activée par chacun pour lui-même, dans oauth-hub ──
+  readonly iaManageUrl = iaManageUrl();
   mistralError = signal<string | null>(null);
-  mistralSuccess = signal<string | null>(null);
-  showMistralKey = signal(false);
 
   // ── Mistral : les prompts, un par usage ──
   prompts = signal<PromptMistral[]>([]);
@@ -96,9 +91,6 @@ export class ParametresComponent implements OnInit {
       next: c => { this.emailForm = { ...c }; this.emailUpdatedAt.set(c.updated_at ?? null); this.loading.set(false); },
       error: () => this.loading.set(false),
     });
-    this.api.getConfigurationMistral().subscribe({
-      next: c => { this.mistralForm = { ...c }; this.mistralUpdatedAt.set(c.updated_at ?? null); },
-    });
     this.api.getPromptsMistral().subscribe({ next: p => this.prompts.set(p) });
     this.api.getConfigurationAgent().subscribe({
       next: c => { this.agentForm = { ...c }; this.agentUpdatedAt.set(c.updated_at ?? null); },
@@ -108,26 +100,7 @@ export class ParametresComponent implements OnInit {
     });
   }
 
-  // ── Mistral ──
-
-  saveMistral(): void {
-    this.mistralSaving.set(true);
-    this.mistralError.set(null);
-    this.mistralSuccess.set(null);
-    this.api.updateConfigurationMistral(this.mistralForm).subscribe({
-      next: c => {
-        this.mistralForm = { ...c };
-        this.mistralUpdatedAt.set(c.updated_at ?? null);
-        this.mistralSaving.set(false);
-        this.mistralSuccess.set('Accès Mistral enregistré.');
-        setTimeout(() => this.mistralSuccess.set(null), 4000);
-      },
-      error: err => {
-        this.mistralSaving.set(false);
-        this.mistralError.set(err.error?.detail ?? `Erreur ${err.status}`);
-      },
-    });
-  }
+  // ── Prompts ──
 
   togglePrompt(usage: string): void {
     this.promptOuvert.set(this.promptOuvert() === usage ? null : usage);

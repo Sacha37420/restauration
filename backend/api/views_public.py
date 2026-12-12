@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import secrets
+
 import stripe
 from django.conf import settings
 from django.http import StreamingHttpResponse
@@ -23,6 +27,46 @@ class PublicReadThrottle(AnonRateThrottle):
 
 class PublicWriteThrottle(AnonRateThrottle):
     scope = 'public-write'
+
+
+# ── Jeton de commande publique ──────────────────────────────────────────────
+# La page /commander n'a pas de compte : c'est la possession du jeton rendu à la
+# création qui désigne « sa » commande. L'id, séquentiel, ne suffit plus — avant, toute
+# personne pouvait lire, remplir, vider ou marquer « payée » la commande d'une autre
+# table en changeant un nombre dans l'URL. Le jeton voyage dans un en-tête, jamais dans
+# l'URL (les journaux d'accès écrivent les URL). Seule son empreinte est gardée en base.
+EN_TETE_JETON = 'X-Commande-Jeton'
+_JETON_MAX = 128     # un jeton émis fait 43 caractères ; au-delà, inutile de hacher
+
+
+def _empreinte(jeton: str) -> str:
+    return hashlib.sha256(jeton.encode()).hexdigest()
+
+
+def _nouveau_jeton() -> tuple[str, str]:
+    jeton = secrets.token_urlsafe(32)
+    return jeton, _empreinte(jeton)
+
+
+def _commande_du_jeton(request, commande_id, queryset=None):
+    """La commande `commande_id` si la requête présente SON jeton, sinon None.
+
+    Commande inconnue, sans jeton (créée par le personnel, ou avant le jeton), en-tête
+    absent, mauvais jeton, jeton d'une autre commande : même réponse (404), pour ne
+    rien apprendre de l'existence d'une commande. Comparaison en temps constant."""
+    jeton = request.headers.get(EN_TETE_JETON, '')
+    commande = (queryset if queryset is not None else Commande.objects).filter(pk=commande_id).first()
+    attendu = commande.jeton_public_empreinte if commande is not None else None
+    presente = _empreinte(jeton) if jeton and len(jeton) <= _JETON_MAX else ''
+    # compare_digest sur deux chaînes de même nature (hexadécimal) ; `attendu` vide ou
+    # NULL refuse toujours, même face à une empreinte vide.
+    if not attendu or not hmac.compare_digest(presente, attendu):
+        return None
+    return commande
+
+
+def _introuvable():
+    return Response({'detail': 'Commande introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
 
 def _commande_modifiable(commande):
@@ -65,8 +109,9 @@ def public_plat_photo(request, plat_id):
 
     try:
         upstream = storage_client.download(plat.photo_path)
-    except storage_client.StorageClientError as exc:
-        return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+    except storage_client.StorageClientError:
+        # Route publique : jamais le détail de l'erreur (adresses internes, réponse de Keycloak).
+        return Response({'detail': 'Photo momentanément indisponible.'}, status=status.HTTP_502_BAD_GATEWAY)
 
     response = StreamingHttpResponse(
         upstream.iter_content(chunk_size=8192),
@@ -103,33 +148,47 @@ def public_create_commande(request):
         nom=constants.STATUT_CMD_EN_ATTENTE,
         defaults={'description': constants.DESC_CMD_EN_ATTENTE},
     )
+    jeton, empreinte = _nouveau_jeton()
     commande = Commande.objects.create(
         numero_table=numero_table,
         canal=canal,
         statut=statut_cmd,
         email_client=(request.data.get('email') or '').strip(),
+        jeton_public_empreinte=empreinte,
     )
-    return Response(CommandeDetailSerializer(commande).data, status=status.HTTP_201_CREATED)
+    data = CommandeDetailSerializer(commande).data
+    # Rendu cette fois seulement : la page le garde et le présente ensuite dans
+    # l'en-tête X-Commande-Jeton.
+    data['jeton'] = jeton
+    return Response(data, status=status.HTTP_201_CREATED)
 
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
 @throttle_classes([PublicReadThrottle])
 def public_commande_detail(request, commande_id):
-    commande = get_object_or_404(
+    commande = _commande_du_jeton(
+        request, commande_id,
         Commande.objects.select_related('canal', 'statut').prefetch_related(
             'lignes_commande__plat', 'paiement__statut'
         ),
-        pk=commande_id,
     )
-    return Response(CommandeDetailSerializer(commande).data)
+    if commande is None:
+        return _introuvable()
+    data = CommandeDetailSerializer(commande).data
+    if data.get('paiement'):
+        # Route anonyme : l'identifiant de l'employé qui a encaissé ne sort pas.
+        data['paiement']['confirme_par'] = ''
+    return Response(data)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
 @throttle_classes([PublicWriteThrottle])
 def public_add_ligne(request, commande_id):
-    commande = get_object_or_404(Commande, pk=commande_id)
+    commande = _commande_du_jeton(request, commande_id)
+    if commande is None:
+        return _introuvable()
     if not _commande_modifiable(commande):
         return Response(
             {'detail': 'Cette commande est déjà payée et ne peut plus être modifiée.'},
@@ -146,7 +205,9 @@ def public_add_ligne(request, commande_id):
 @permission_classes([AllowAny])
 @throttle_classes([PublicWriteThrottle])
 def public_delete_ligne(request, commande_id, ligne_id):
-    commande = get_object_or_404(Commande, pk=commande_id)
+    commande = _commande_du_jeton(request, commande_id)
+    if commande is None:
+        return _introuvable()
     if not _commande_modifiable(commande):
         return Response(
             {'detail': 'Cette commande est déjà payée et ne peut plus être modifiée.'},
@@ -161,10 +222,10 @@ def public_delete_ligne(request, commande_id, ligne_id):
 @permission_classes([AllowAny])
 @throttle_classes([PublicWriteThrottle])
 def public_payer(request, commande_id):
-    commande = get_object_or_404(
-        Commande.objects.prefetch_related('lignes_commande'),
-        pk=commande_id,
-    )
+    commande = _commande_du_jeton(
+        request, commande_id, Commande.objects.prefetch_related('lignes_commande'))
+    if commande is None:
+        return _introuvable()
     if Paiement.objects.filter(commande=commande).exists():
         return Response({'detail': 'Cette commande a déjà été payée.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -222,10 +283,10 @@ def public_payer(request, commande_id):
 @permission_classes([AllowAny])
 @throttle_classes([PublicWriteThrottle])
 def public_stripe_checkout(request, commande_id):
-    commande = get_object_or_404(
-        Commande.objects.prefetch_related('lignes_commande__plat'),
-        pk=commande_id,
-    )
+    commande = _commande_du_jeton(
+        request, commande_id, Commande.objects.prefetch_related('lignes_commande__plat'))
+    if commande is None:
+        return _introuvable()
 
     if Paiement.objects.filter(commande=commande, methode='stripe').exists():
         return Response({'detail': 'Un paiement Stripe est déjà en cours pour cette commande.'}, status=status.HTTP_400_BAD_REQUEST)

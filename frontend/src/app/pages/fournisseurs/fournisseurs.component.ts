@@ -2,6 +2,7 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { ApiService, Fournisseur, SynchroCatalogue } from '../../core/api.service';
+import { lienIA } from '../../core/ia';
 
 @Component({
   selector: 'app-fournisseurs',
@@ -16,6 +17,8 @@ export class FournisseursComponent implements OnInit, OnDestroy {
   items = signal<Fournisseur[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);
+  /** Lien « Activer l'IA » d'une synchronisation arrêtée par l'IA du lab (chemin sous l'origine). */
+  readonly lienIA = lienIA;
   showModal = signal(false);
   editing = signal<Fournisseur | null>(null);
 

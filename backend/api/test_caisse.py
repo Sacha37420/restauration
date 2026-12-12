@@ -122,6 +122,45 @@ class CaisseInalterableTest(_Base):
             EcritureCaisse.objects.all().delete()
 
 
+class CaisseQuantiteTest(_Base):
+    """Rapport de sécurité du 2026-12-09 : une ligne de quantité négative rendait le total
+    encaissé (et l'écriture de caisse) faux, voire négatif."""
+
+    def test_ligne_de_quantite_negative_refusee_au_personnel(self):
+        commande = Commande.objects.create(numero_table=1, canal=self.canal, statut=self.statut_cmd)
+        self.client.force_authenticate(user=_staff('serveur'))
+        for quantite in (0, -3):
+            r = self.client.post(f'/api/commandes/{commande.pk}/lignes/',
+                                 {'plat': self.plat.pk, 'quantite': quantite}, format='json')
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST, quantite)
+        self.assertFalse(commande.lignes_commande.exists())
+
+
+class CommandePubliqueSansEmployeTest(_Base):
+    """Rapport de sécurité du 2026-12-09 : le détail public d'une commande rendait
+    l'identifiant de l'employé qui l'avait encaissée."""
+
+    def test_detail_public_masque_l_employe(self):
+        commande = self._commande()
+        self._encaisser(commande, role='serveur')
+        self.assertEqual(Paiement.objects.get(commande=commande).confirme_par, 'serveur')
+        from .views_public import _nouveau_jeton
+        jeton, empreinte = _nouveau_jeton()
+        Commande.objects.filter(pk=commande.pk).update(jeton_public_empreinte=empreinte)
+        r = APIClient().get(f'/api/public/commandes/{commande.pk}/', HTTP_X_COMMANDE_JETON=jeton)
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        self.assertEqual(r.data['paiement']['confirme_par'], '')
+        self.assertTrue(r.data['encaissement']['close'])
+
+
+class EnTeteNosniffTest(_Base):
+    """Rapport de sécurité du 2026-12-09 : pas de SecurityMiddleware, donc pas de nosniff."""
+
+    def test_reponse_api_porte_nosniff(self):
+        r = APIClient().get('/api/public/commandes/0/')
+        self.assertEqual(r.headers.get('X-Content-Type-Options'), 'nosniff')
+
+
 class CaisseAnnulationTest(_Base):
 
     def setUp(self):
@@ -204,6 +243,7 @@ class CaisseChaineTest(_StripeMixin, _Base):
         r = anonyme.post('/api/public/commandes/', {'numero_table': 7}, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)
         libre = Commande.objects.get(pk=r.data['id'])
+        anonyme.credentials(HTTP_X_COMMANDE_JETON=r.data['jeton'])
         r = anonyme.post(f'/api/public/commandes/{libre.pk}/lignes/',
                              {'plat': self.plat.pk, 'quantite': 1}, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)

@@ -17,7 +17,7 @@ from .views_users import (
 )
 from .views_integrations import (
     ConfigurationAgentEvenementsView, ConfigurationMeteoView,
-    ConfigurationMistralView, PromptsMistralView,
+    PromptsMistralView,
 )
 from .views_analyse import (
     EvenementViewSet, DonneeMeteoHoraireViewSet, IndicateurMeteoConfigViewSet,
@@ -63,7 +63,8 @@ urlpatterns = [
     path('utilisateurs/<str:user_id>/roles/', UtilisateurRolesView.as_view(), name='utilisateur-roles'),
     path('utilisateurs/<str:user_id>/inviter/', UtilisateurInvitationView.as_view(), name='utilisateur-inviter'),
     path('utilisateurs/<str:user_id>/etat/', UtilisateurEtatView.as_view(), name='utilisateur-etat'),
-    path('mistral/configuration/', ConfigurationMistralView.as_view(), name='mistral-configuration'),
+    # `mistral/configuration/` (saisie de la clé Mistral) retirée : l'IA est celle du lab
+    # (Modal, par oauth-hub), aucune clé n'est saisie ici (chantier « modal-ia », I4, D6).
     path('mistral/prompts/', PromptsMistralView.as_view(), name='mistral-prompts'),
     path('agent-evenements/configuration/', ConfigurationAgentEvenementsView.as_view(), name='agent-evenements-configuration'),
     path('meteo/configuration/', ConfigurationMeteoView.as_view(), name='meteo-configuration'),

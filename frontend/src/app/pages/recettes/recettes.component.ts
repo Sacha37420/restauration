@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import {
   ApiService, Recette, LigneRecette, Ingredient, RecetteProposee, SousCategoriePlat,
 } from '../../core/api.service';
+import { erreurIA } from '../../core/ia';
 
 @Component({
   selector: 'app-recettes',
@@ -18,6 +19,8 @@ export class RecettesComponent implements OnInit {
   ingredients = signal<Ingredient[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);
+  /** Lien « Activer l'IA de cette application » (IA du lab pas activée, ou crédit épuisé). */
+  iaLien = signal<string | null>(null);
   showModal = signal(false);
   showDetail = signal(false);
   editing = signal<Recette | null>(null);
@@ -66,6 +69,7 @@ export class RecettesComponent implements OnInit {
     if (!this.genForm.demande.trim()) return;
     this.generation.set(true);
     this.error.set(null);
+    this.iaLien.set(null);
     this.api.genererRecette(this.genForm.demande, this.genForm.nb_portions, this.contraintes())
       .subscribe({
         next: p => {
@@ -79,7 +83,9 @@ export class RecettesComponent implements OnInit {
         },
         error: err => {
           this.generation.set(false);
-          this.error.set(err.error?.detail ?? `Erreur de génération : ${err.status}`);
+          const ia = erreurIA(err);
+          this.iaLien.set(ia?.manage_url ?? null);
+          this.error.set(ia?.detail || err.error?.detail || `Erreur de génération : ${err.status}`);
         },
       });
   }

@@ -18,6 +18,8 @@ Deux principes gouvernent tout le fichier :
 import json
 import re
 import time
+from contextlib import contextmanager
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 
@@ -29,11 +31,13 @@ from .models import (
 )
 from .nomenclature import nomenclature, resoudre_ou_creer, unite_par_defaut
 from .robot_dom import elaguer
+from . import egress, lab_ai
 from .robot_mistral import (
-    RobotErreur, RobotNonConfigure,
+    RobotErreur,
     analyser_obstacles, analyser_connexion, analyser_navigation, analyser_extraction,
     rapprocher_produits,
 )
+from .serializers import url_web
 
 # Garde-fous : un site mal compris ne doit jamais faire tourner le robot indéfiniment.
 MAX_ETAPES_NAVIGATION = 6
@@ -196,11 +200,22 @@ def _etape(db, synchro, libelle):
     db(synchro.tracer, libelle)
 
 
+def _qui(synchro):
+    """Au nom de qui le robot appelle l'IA du lab : la personne qui a lancé la
+    synchronisation (`sub` mémorisé au lancement, D1). Une synchronisation sans `sub`
+    (lancée avant le passage à l'IA du lab) n'appelle jamais l'IA."""
+    if not synchro.owner_sub:
+        raise lab_ai.LabAIError('not_ready')
+    return {'on_behalf_of': synchro.owner_sub}
+
+
 def _appeler_mistral(db, synchro, fonction, page, contexte=''):
     html = elaguer(page.content())
+    qui = _qui(synchro)
     synchro.appels_mistral += 1
-    # L'appel part par la passerelle : robot_mistral lit la clé en base (ConfigurationMistral).
-    resultat = _normaliser_analyse(db(fonction, page.url, html, contexte))
+    # L'appel part par la passerelle (il relit le prompt en base) ; l'IA du lab est payée
+    # par la personne qui a lancé la synchronisation.
+    resultat = _normaliser_analyse(db(fonction, page.url, html, contexte, **qui))
     raison = (resultat.get('raison') or '')[:160]
     db(synchro.tracer, f'  ↳ Mistral : {resultat.get("etat", "ok")} — {raison}')
     return resultat
@@ -322,7 +337,7 @@ def _connecter(db, page, synchro, fournisseur, selecteurs):
     if selecteurs.connexion_prete:
         _etape(db, synchro, 'Connexion (sélecteurs en cache)')
         try:
-            page.goto(selecteurs.url_connexion, wait_until='domcontentloaded')
+            _aller(page, selecteurs.url_connexion)
         except Exception:
             pass
         if _remplir_connexion(page, fournisseur, selecteurs):
@@ -378,7 +393,7 @@ def _atteindre_produits(db, page, synchro, selecteurs):
     if selecteurs.url_produits:
         _etape(db, synchro, 'Ouverture du catalogue (URL en cache)')
         try:
-            page.goto(selecteurs.url_produits, wait_until='domcontentloaded')
+            _aller(page, selecteurs.url_produits)
             if _valide(page, selecteurs.xpath_produit):
                 db(synchro.tracer, '  ↳ Catalogue atteint sans appel Mistral.')
                 return
@@ -625,8 +640,9 @@ def _rattacher(db, synchro, fournisseur):
             'conditionnement': a.conditionnement,
         } for a in lot]
 
+        qui = _qui(synchro)
         synchro.appels_mistral += 1
-        reponse = db(rapprocher_produits, produits, ingredients, unites)
+        reponse = db(rapprocher_produits, produits, ingredients, unites, **qui)
         db(_appliquer_rattachements, lot, reponse, synchro)
         db(synchro.tracer,
            f'  ↳ Lot {debut // TAILLE_LOT_RAPPROCHEMENT + 1} : '
@@ -660,9 +676,18 @@ def _memoriser_session(fournisseur, etat):
     fournisseur.save(update_fields=['session_state'])
 
 
+def _aller(page, url):
+    """`page.goto` après le contrôle sans DNS (schéma, localhost, adresse littérale) : la
+    garde de routes ne voit pas `file:`, `chrome:`… Le reste est tenu par le proxy."""
+    raison = egress.verifier_navigable(url)
+    if raison:
+        raise RobotErreur(f'Adresse refusée ({raison}) : le robot ne joint qu’Internet.')
+    page.goto(url, wait_until='domcontentloaded')
+
+
 def _executer(db, page, synchro, fournisseur, selecteurs):
     _etape(db, synchro, f'Ouverture de {fournisseur.url}')
-    page.goto(fournisseur.url, wait_until='domcontentloaded')
+    _aller(page, fournisseur.url)
 
     _etape(db, synchro, 'Levée des obstacles (cookies, magasin, modales)')
     _preparer(db, page, synchro, fournisseur, "à l'arrivée")
@@ -687,6 +712,24 @@ def _executer(db, page, synchro, fournisseur, selecteurs):
            'Rattachement automatique désactivé → les articles restent en attente de mapping.')
 
 
+@contextmanager
+def _fermer_apres(garde):
+    try:
+        yield
+    finally:
+        garde.fermer()
+
+
+def _tracer_refus(db, synchro, proxy):
+    """Les requêtes refusées par le proxy (réseau interne) sont dites, pas tues."""
+    if not proxy.refus:
+        return
+    hotes = sorted({urlsplit(url).hostname or '?' for url, _ in proxy.refus})[:5]
+    db(synchro.tracer,
+       f'  ⚠ {len(proxy.refus)} requête(s) vers une adresse non publique refusée(s) : '
+       + ', '.join(hotes))
+
+
 def synchroniser(synchro_id):
     """Point d'entrée du thread de fond. Ne lève rien : tout est consigné dans la
     SynchroCatalogue, que le frontend interroge pour suivre l'avancement."""
@@ -700,16 +743,27 @@ def synchroniser(synchro_id):
     try:
         if not fournisseur.url:
             raise RobotErreur("Aucune URL n'est renseignée pour ce fournisseur.")
+        if not url_web(fournisseur.url):
+            # Une adresse enregistrée avant le contrôle du sérialiseur (file://…) n'est jamais ouverte.
+            raise RobotErreur("L'URL du fournisseur doit être une page web (https://…).")
 
         session = db(_charger_session, fournisseur, synchro)
         if session:
             db(synchro.tracer,
                '  ↳ Session mémorisée rechargée (magasin, cookies, connexion).')
 
-        with sync_playwright() as pw:
-            navigateur = pw.chromium.launch(headless=True)
+        raison = egress.verifier_navigable(fournisseur.url)
+        if raison:
+            raise RobotErreur(f'Adresse refusée ({raison}) : le robot ne joint qu’Internet.')
+
+        # Tout le trafic du navigateur passe par le proxy de sortie (Internet seulement,
+        # adresse vérifiée après résolution, à chaque saut) : cf. egress.py.
+        garde = egress.Garde()
+        with _fermer_apres(garde), egress.ProxySortie(garde) as proxy, sync_playwright() as pw:
+            navigateur = pw.chromium.launch(**egress.options_chromium(proxy))
             contexte = navigateur.new_context(
                 user_agent=NAVIGATEUR_UA, locale='fr-FR', storage_state=session)
+            egress.installer_garde_routes(contexte, garde, proxy)
             page = contexte.new_page()
             page.set_default_timeout(TIMEOUT_MS)
             try:
@@ -719,10 +773,18 @@ def synchroniser(synchro_id):
                 db(_memoriser_session, fournisseur, json.dumps(contexte.storage_state()))
             finally:
                 navigateur.close()
+                _tracer_refus(db, synchro, proxy)
 
         synchro.statut = 'succes'
         synchro.etape = 'Terminé'
-    except (RobotErreur, RobotNonConfigure) as exc:
+    except lab_ai.LabAIError as exc:
+        # Même code que la réponse d'une vue (`ai_<code>`) : le frontend affiche le
+        # message et, pour `ai_not_ready`/`ai_budget`, le lien « Activer l'IA ».
+        synchro.statut = 'echec'
+        synchro.code_erreur = f'ai_{exc.code}'
+        synchro.message = exc.detail
+        synchro.etape = 'Échec'
+    except RobotErreur as exc:
         synchro.statut = 'echec'
         synchro.message = str(exc)
         synchro.etape = 'Échec'

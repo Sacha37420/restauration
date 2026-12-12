@@ -32,7 +32,7 @@ L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` e
 | Paiements | lecture | lecture | lecture |
 | Encaissement sur place (`confirmer_paiement`) | oui | — | oui |
 | Annulation d'un encaissement, journal de caisse | oui | — | — |
-| Analyses, paramétrage (Stripe, SMTP, Mistral, Météo-France), utilisateurs | tout | — | — |
+| Analyses, paramétrage (Stripe, SMTP, prompts de l’IA du lab, Météo-France), utilisateurs | tout | — | — |
 
 ## Commande publique
 
@@ -40,8 +40,15 @@ L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` e
    mène à `/commander?table=<n>`.
 2. Le client, sans compte, ouvre la page : la carte vient de `GET /api/public/plats/` ; les photos
    des plats sont relayées par `GET /api/public/plats/<id>/photo/` depuis l'app `storage`.
-3. Une commande n'est créée que pour une table **existante et active**. Le client ajoute ou retire
-   des lignes tant que la commande n'est pas réglée (écritures publiques limitées en débit).
+3. Une commande n'est créée que pour une table **existante et active**. Sa création rend un
+   **jeton** (`secrets.token_urlsafe(32)`, rendu une seule fois ; seule son empreinte SHA-256 est
+   gardée) que la page garde dans `sessionStorage` (cet onglet) et présente dans l'en-tête
+   `X-Commande-Jeton` — jamais dans l'URL. Toute route `/api/public/commandes/<id>/…` (détail,
+   lignes, paiement, Stripe) exige ce jeton : l'id seul, un mauvais jeton ou celui d'une autre
+   commande donnent 404. Les commandes créées par le personnel, ou avant le jeton (2026-12),
+   n'en ont pas et ne sont plus consultables ni modifiables par la page publique. Le client
+   ajoute ou retire des lignes tant que la commande n'est pas réglée (écritures publiques
+   limitées en débit).
 4. Règlement :
    - **sur place** (espèces, ticket restaurant…) : le paiement est enregistré « en attente » ; un
      serveur ou un manager le confirme ensuite depuis la page **Commandes** ;
@@ -100,6 +107,27 @@ Page **Utilisateurs** (manager seulement). Le backend agit sur Keycloak avec le 
 c'est un pouvoir d'administration sur le realm. Cette app appartient au superutilisateur du lab, et
 la règle ne s'applique qu'à un autre propriétaire. **Une copie de cette app par un autre
 développeur doit retirer ce fichier**, et la page **Utilisateurs** ne fonctionnera pas chez lui.
+
+## IA et robot fournisseur
+
+Trois usages : robot fournisseur, génération de recettes, calendrier d'événements. Tous passent
+par l'**IA du lab** (Modal, par oauth-hub — `backend/api/lab_ai.py`, copie identique du gabarit,
+service `chat` déclaré dans `backend/lab-ai.json`). Aucune clé n'est saisie dans l'app (l'écran
+et la route `mistral/configuration/` ont été retirés, la clé Mistral effacée par la migration
+`0029`) ; les prompts restent modifiables dans **Paramétrage**.
+
+- Une vue paie avec le jeton de la personne qui demande ; en cas d'échec elle répond
+  `{"code": "ai_<code>", "detail", "manage_url"?}` (jamais 500) et la page affiche le lien
+  « Activer l'IA de cette application ».
+- Le robot tourne dans un thread après la requête : il paie au nom de la personne qui a lancé
+  la synchronisation (`SynchroCatalogue.owner_sub`, `on_behalf_of`) et enregistre `ai_<code>`
+  dans `code_erreur`.
+- **Sortie réseau du robot** (`backend/api/egress.py`) : Chromium passe tout son trafic par un
+  proxy local qui n'accepte qu'Internet — chaque connexion (navigation, chaque saut de
+  redirection, sous-ressource, worker, WebSocket) est vérifiée après résolution DNS et ouverte
+  vers l'adresse vérifiée (pas de rebinding). Adresses privées, boucle locale, lien local, ULA,
+  `0.0.0.0`, IPv4 mappées en IPv6, noms sans point et `localhost` sont refusés ; même règle que
+  `robot-lab/engine/url-guard.js`.
 
 ## Réglages
 

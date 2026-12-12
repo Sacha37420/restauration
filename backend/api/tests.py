@@ -96,6 +96,8 @@ class CommandePubliqueSecurityTest(APITestCase):
         r = self.client.post('/api/public/commandes/', {'numero_table': 3}, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED)
         cmd_id = r.data['id']
+        # Le jeton rendu à la création désigne la commande (constat critique, modal-ia D9).
+        self.client.credentials(HTTP_X_COMMANDE_JETON=r.data['jeton'])
         self.client.post(f'/api/public/commandes/{cmd_id}/lignes/', {'plat': self.plat.id, 'quantite': 2}, format='json')
         return cmd_id
 
@@ -141,6 +143,17 @@ class CommandePubliqueSecurityTest(APITestCase):
         self.client.post(f'/api/public/commandes/{cmd_id}/payer/', {'methode': 'espèces'}, format='json')
         r = self.client.post(f'/api/public/commandes/{cmd_id}/lignes/', {'plat': self.plat.id, 'quantite': 1}, format='json')
         self.assertEqual(r.status_code, status.HTTP_409_CONFLICT)
+
+    def test_quantite_nulle_negative_ou_demesuree_refusee(self):
+        # Rapport de sécurité du 2026-12-09 : une quantité négative baissait le total encaissé.
+        r = self.client.post('/api/public/commandes/', {'numero_table': 3}, format='json')
+        cmd_id = r.data['id']
+        self.client.credentials(HTTP_X_COMMANDE_JETON=r.data['jeton'])
+        for quantite in (0, -2, 1000):
+            r = self.client.post(f'/api/public/commandes/{cmd_id}/lignes/',
+                                 {'plat': self.plat.id, 'quantite': quantite}, format='json')
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST, quantite)
+        self.assertFalse(LigneCommande.objects.filter(commande_id=cmd_id).exists())
 
 
 class ApiProtegeeTest(APITestCase):
@@ -288,6 +301,7 @@ class FactureAutoPubliqueTest(APITestCase):
     def _commande_avec_ligne(self):
         r = self.client.post('/api/public/commandes/', {'numero_table': 7}, format='json')
         cid = r.data['id']
+        self.client.credentials(HTTP_X_COMMANDE_JETON=r.data['jeton'])
         self.client.post(f'/api/public/commandes/{cid}/lignes/',
                          {'plat': self.plat.id, 'quantite': 2}, format='json')
         return cid
@@ -372,24 +386,12 @@ class ConfigurationIntegrationsTest(APITestCase):
     def _srv(self):
         return KeycloakUser({'email': 's@r.fr', 'preferred_username': 's', 'groups': ['serveur']})
 
-    def test_mistral_enregistre_et_masque_la_cle(self):
-        """La clé est désormais partagée par les trois usages de Mistral."""
-        from .models import ConfigurationMistral
+    def test_saisie_de_la_cle_mistral_retiree(self):
+        """L'IA est celle du lab (chantier « modal-ia ») : plus aucune clé saisie ici."""
         self.client.force_authenticate(user=self._mgr())
-        r = self.client.put('/api/mistral/configuration/', {
-            'actif': True, 'api_key': 'mistral-secret123', 'modele': 'mistral-large-latest',
-        }, format='json')
-        self.assertEqual(r.status_code, status.HTTP_200_OK)
-        self.assertTrue(r.data['api_key'].startswith('••••••••'))
-        self.assertNotIn('t123', r.data['api_key'])  # ni la fin de la clé
-
-        # Renvoyer la valeur masquée ne doit pas écraser la vraie clé.
-        masque = self.client.get('/api/mistral/configuration/').data
-        self.client.put('/api/mistral/configuration/',
-                        {**masque, 'modele': 'mistral-small-latest'}, format='json')
-        cfg = ConfigurationMistral.get()
-        self.assertEqual(cfg.api_key, 'mistral-secret123')
-        self.assertEqual(cfg.modele, 'mistral-small-latest')
+        self.assertEqual(self.client.get('/api/mistral/configuration/').status_code, 404)
+        self.assertEqual(self.client.put('/api/mistral/configuration/', {'api_key': 'x'},
+                                         format='json').status_code, 404)
 
     def test_agent_evenements_ne_garde_que_ville_et_periode(self):
         from .models import ConfigurationAgentEvenements
@@ -1165,22 +1167,6 @@ class RobotRattachementTest(APITestCase):
         self.assertEqual([a.id for a in _orphelins(self.fournisseur)], [libre.id])
 
 
-class RobotRetryMistralTest(APITestCase):
-    """Un scan enchaîne les appels : le 429 est une certitude, pas un aléa."""
-
-    def test_erreur_transitoire_reconnue(self):
-        from .robot_mistral import _est_transitoire
-        self.assertTrue(_est_transitoire(Exception('Status 429. Rate limit exceeded')))
-        self.assertTrue(_est_transitoire(Exception('Status 503')))
-        self.assertTrue(_est_transitoire(Exception('Read timeout')))
-
-    def test_erreur_definitive_non_reessayee(self):
-        """Une clé invalide ne se répare pas en attendant : inutile de réessayer 4 fois."""
-        from .robot_mistral import _est_transitoire
-        self.assertFalse(_est_transitoire(Exception('Status 401. Unauthorized')))
-        self.assertFalse(_est_transitoire(Exception('Invalid model')))
-
-
 class RobotQuantiteProuveeTest(APITestCase):
     """Une quantité fausse est pire qu'une quantité absente : elle rend tous les prix
     au kilo aberrants. On n'accepte que ce que Mistral peut citer dans le texte."""
@@ -1477,6 +1463,24 @@ class SessionFournisseurTest(APITestCase):
         return self.client.put(f'/api/fournisseurs/{self.fournisseur.id}/',
                                {'nom': 'Auchan', 'url': 'https://auchan.example', **champs},
                                format='json')
+
+    def test_url_hors_page_web_refusee(self):
+        # Rapport de sécurité du 2026-12-09 : le robot ouvre cette adresse dans le navigateur
+        # du serveur ; un `file://` lui faisait lire un fichier local.
+        for url in ('file:///etc/passwd', 'javascript:alert(1)', 'https://', 'https://u:p@auchan.example'):
+            r = self._put(url=url)
+            self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST, url)
+            self.assertIn('url', r.data)
+        self.fournisseur.refresh_from_db()
+        self.assertEqual(self.fournisseur.url, 'https://auchan.example')
+        self.assertEqual(self._put(url='').status_code, status.HTTP_200_OK)   # vide : permis
+
+    def test_robot_refuse_une_url_hors_page_web(self):
+        from .serializers import url_web
+        self.assertTrue(url_web('https://auchan.example/drive'))
+        self.assertTrue(url_web('http://auchan.example'))
+        for url in ('file:///proc/self/environ', 'chrome://settings', 'ftp://auchan.example', 'auchan.example'):
+            self.assertFalse(url_web(url), url)
 
     def test_session_enregistree_et_jamais_renvoyee(self):
         etat = json.dumps({'cookies': [{'name': 'store', 'value': 'sorigny'}], 'origins': []})

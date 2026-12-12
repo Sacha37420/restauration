@@ -78,7 +78,7 @@ def _token() -> str:
             timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise StorageClientError(f'Keycloak injoignable : {exc}') from exc
+        raise StorageClientError('Keycloak injoignable.') from exc
     if resp.status_code != 200:
         raise StorageClientError(
             f"Auth service account échouée (HTTP {resp.status_code}) : {resp.text[:200]}"
@@ -110,7 +110,7 @@ def upload(relative_path: str, fileobj, filename: str, content_type: str = '') -
             data={'relative_path': relative_path}, files=files, timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise StorageClientError(f'storage injoignable : {exc}') from exc
+        raise StorageClientError('storage injoignable.') from exc
     if resp.status_code != 201:
         raise StorageClientError(
             f'Upload storage échoué (HTTP {resp.status_code}) : {resp.text[:200]}'
@@ -127,7 +127,7 @@ def download(relative_path: str) -> requests.Response:
             stream=True, timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise StorageClientError(f'storage injoignable : {exc}') from exc
+        raise StorageClientError('storage injoignable.') from exc
     if resp.status_code != 200:
         raise StorageClientError(f'Téléchargement storage échoué (HTTP {resp.status_code}).')
     return resp
@@ -139,6 +139,6 @@ def delete(relative_path: str) -> None:
             _files_url(f'content/{relative_path}'), headers=_headers(), timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
-        raise StorageClientError(f'storage injoignable : {exc}') from exc
+        raise StorageClientError('storage injoignable.') from exc
     if resp.status_code not in (204, 404):
         raise StorageClientError(f'Suppression storage échouée (HTTP {resp.status_code}).')

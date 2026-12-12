@@ -9,6 +9,22 @@ type Etape = 'menu' | 'panier' | 'commande' | 'paiement' | 'recu' | 'stripe-atte
 
 const METHODES_PLACE = ['espèces', 'ticket_restaurant'];
 
+/**
+ * Jeton de la commande publique, rendu une seule fois à sa création : c'est lui, et non
+ * l'id (séquentiel), qui désigne « sa » commande auprès du serveur. Gardé dans
+ * `sessionStorage` (cet onglet seulement) pour survivre à l'aller-retour vers Stripe ;
+ * jamais placé dans une URL.
+ */
+const CLE_JETON = (id: number) => `restauration.commande.${id}`;
+
+function memoriserJeton(id: number, jeton: string): void {
+  try { sessionStorage.setItem(CLE_JETON(id), jeton); } catch { /* stockage refusé : mémoire seule */ }
+}
+
+function relireJeton(id: number): string | null {
+  try { return sessionStorage.getItem(CLE_JETON(id)); } catch { return null; }
+}
+
 interface CartItem {
   plat: Plat;
   quantite: number;
@@ -30,6 +46,8 @@ export class CommandePubliqueComponent implements OnInit {
   plats = signal<Plat[]>([]);
   cart = signal<CartItem[]>([]);
   commande = signal<Commande | null>(null);
+  /** Jeton de la commande en cours (voir `memoriserJeton`). */
+  private jeton: string | null = null;
   paiement = signal<Paiement | null>(null);
   loading = signal(false);
   error = signal<string | null>(null);
@@ -126,6 +144,13 @@ export class CommandePubliqueComponent implements OnInit {
     // Retour depuis Stripe
     if (paiementStatut && commandeId) {
       this.tableId.set(table);
+      this.jeton = relireJeton(commandeId);
+      if (!this.jeton) {
+        // Autre onglet ou autre appareil : la commande n'est pas consultable d'ici.
+        this.error.set('Cette commande n’est consultable que depuis l’onglet où elle a été passée.');
+        this.etape.set('menu');
+        return;
+      }
       if (paiementStatut === 'succes') {
         this.chargerCommandeApresStripe(commandeId);
       } else {
@@ -146,7 +171,7 @@ export class CommandePubliqueComponent implements OnInit {
   private chargerCommandeApresStripe(commandeId: number): void {
     this.loading.set(true);
     this.etape.set('stripe-attente');
-    this.api.publicGetCommande(commandeId).subscribe({
+    this.api.publicGetCommande(commandeId, this.jeton!).subscribe({
       next: cmd => {
         this.commande.set(cmd);
         this.loading.set(false);
@@ -163,7 +188,7 @@ export class CommandePubliqueComponent implements OnInit {
 
   private chargerCommandeEtReprendreAuPaiement(commandeId: number): void {
     this.loading.set(true);
-    this.api.publicGetCommande(commandeId).subscribe({
+    this.api.publicGetCommande(commandeId, this.jeton!).subscribe({
       next: cmd => {
         this.commande.set(cmd);
         this.loading.set(false);
@@ -224,12 +249,15 @@ export class CommandePubliqueComponent implements OnInit {
 
     this.api.publicCreateCommande(this.tableId()).subscribe({
       next: (cmd) => {
+        const jeton = cmd.jeton;
+        this.jeton = jeton;
+        memoriserJeton(cmd.id!, jeton);
         const lignes$ = this.cart().map(item =>
-          this.api.publicAddLigne(cmd.id!, item.plat.id!, item.quantite)
+          this.api.publicAddLigne(cmd.id!, jeton, item.plat.id!, item.quantite)
         );
         forkJoin(lignes$).subscribe({
           next: () => {
-            this.api.publicGetCommande(cmd.id!).subscribe({
+            this.api.publicGetCommande(cmd.id!, jeton).subscribe({
               next: full => {
                 this.commande.set(full);
                 this.loading.set(false);
@@ -248,11 +276,11 @@ export class CommandePubliqueComponent implements OnInit {
 
   payerEnLigne(): void {
     const cmd = this.commande();
-    if (!cmd?.id) return;
+    if (!cmd?.id || !this.jeton) return;
     this.loading.set(true);
     this.error.set(null);
 
-    this.api.publicStripeCheckout(cmd.id, this.emailFacture.trim()).subscribe({
+    this.api.publicStripeCheckout(cmd.id, this.jeton, this.emailFacture.trim()).subscribe({
       next: res => {
         window.location.href = res.checkout_url;
       },
@@ -269,16 +297,17 @@ export class CommandePubliqueComponent implements OnInit {
 
   pay(): void {
     const cmd = this.commande();
-    if (!cmd?.id) return;
+    const jeton = this.jeton;
+    if (!cmd?.id || !jeton) return;
     this.loading.set(true);
     this.error.set(null);
 
-    this.api.publicPayer(cmd.id, this.methodePaiement, this.emailFacture.trim()).subscribe({
+    this.api.publicPayer(cmd.id, jeton, this.methodePaiement, this.emailFacture.trim()).subscribe({
       next: p => {
         this.paiement.set(p);
         // Recharge la commande pour afficher le paiement avec son statut réel
         // (« en attente » = à encaisser sur place, non « payé »).
-        this.api.publicGetCommande(cmd.id!).subscribe({
+        this.api.publicGetCommande(cmd.id!, jeton).subscribe({
           next: full => { this.commande.set(full); this.loading.set(false); this.etape.set('recu'); },
           error: () => { this.loading.set(false); this.etape.set('recu'); },
         });

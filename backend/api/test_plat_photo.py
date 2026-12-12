@@ -3,6 +3,8 @@ import io
 from decimal import Decimal
 from unittest import mock
 
+import requests
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 from rest_framework import status
@@ -117,3 +119,37 @@ class PlatPhotoTest(APITestCase):
             self.assertEqual(r.status_code, status.HTTP_403_FORBIDDEN, role)
         self.upload.assert_not_called()
         self.assertFalse(Plat.objects.exists())
+
+
+class ErreurStorageSansDetailTest(APITestCase):
+    """Rapport de sécurité du 2026-12-09 : une exception `requests` porte l'URL demandée ;
+    elle n'est plus recopiée dans les messages (route publique des photos comprise)."""
+
+    def setUp(self):
+        cache.clear()   # throttling de la route publique
+
+    def test_photo_publique_502_sans_detail_interne(self):
+        plat = Plat.objects.create(nom='Tarte', prix_unitaire=Decimal('8.50'), photo_path='plats/p.png')
+        panne = storage_client.StorageClientError('storage injoignable : http://storage-backend:8000/api/files/x')
+        with mock.patch('api.views_public.storage_client.download', side_effect=panne):
+            r = self.client.get(f'/api/public/plats/{plat.pk}/photo/')
+        self.assertEqual(r.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertNotIn('storage-backend', r.data['detail'])
+
+    def test_exception_requests_de_storage_non_recopiee(self):
+        erreur = requests.ConnectionError('http://storage-backend:8000/api/files/restauration/content/p.png')
+        with mock.patch.object(storage_client, '_headers', return_value={}), \
+                mock.patch.object(storage_client.requests, 'get', side_effect=erreur):
+            with self.assertRaises(storage_client.StorageClientError) as ctx:
+                storage_client.download('plats/p.png')
+        self.assertNotIn('storage-backend', str(ctx.exception))
+
+    def test_exception_requests_de_keycloak_non_recopiee(self):
+        from . import keycloak_admin as kc
+        erreur = requests.ConnectionError('http://keycloak:8080/admin/realms/r/users/abc')
+        with mock.patch.object(kc, '_token', return_value='x'), \
+                mock.patch.object(kc, '_base_realm', return_value=('http://keycloak:8080', 'r')), \
+                mock.patch.object(kc.requests, 'request', side_effect=erreur):
+            with self.assertRaises(kc.KeycloakAdminError) as ctx:
+                kc._req('GET', '/users/abc')
+        self.assertNotIn('keycloak:8080', str(ctx.exception))

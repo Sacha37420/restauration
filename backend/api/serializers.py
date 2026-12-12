@@ -1,4 +1,5 @@
 import json
+from urllib.parse import urlsplit
 
 from django.urls import reverse
 from rest_framework import serializers
@@ -11,7 +12,7 @@ from .models import (
     TableRestaurant, CompteClient, Employe, CanalCommande, StatutCommande,
     StatutPaiement, Commande, LigneCommande, Paiement, PlageTravail, MouvementStock,
     Facture, ConfigurationEmail, ConfigurationAgentEvenements, ConfigurationMeteo,
-    ConfigurationMistral, PromptMistral,
+    PromptMistral,
     Evenement, DonneeMeteoHoraire, IndicateurMeteoConfig, VenteAgregee,
     EcritureCaisse,
 )
@@ -45,6 +46,15 @@ class SousCategoriePlatSerializer(serializers.ModelSerializer):
         fields = ['id', 'categorie', 'nom', 'ordre', 'categorie_detail']
 
 
+def url_web(url: str) -> bool:
+    """Adresse http(s) avec un hôte, sans identifiants dans l'adresse."""
+    try:
+        p = urlsplit(url)
+        return p.scheme in ('http', 'https') and bool(p.hostname) and not p.username and not p.password
+    except ValueError:
+        return False
+
+
 class FournisseurSerializer(serializers.ModelSerializer):
     """Le mot de passe n'est jamais renvoyé, même masqué : les derniers caractères
     d'un mot de passe sont déjà une fuite. Le client sait seulement s'il est défini.
@@ -65,6 +75,24 @@ class FournisseurSerializer(serializers.ModelSerializer):
                   'url', 'identifiant', 'mot_de_passe', 'mot_de_passe_defini',
                   'code_postal', 'session_state', 'session_memorisee',
                   'robot_pret', 'rattachement_auto']
+
+    def validate_url(self, valeur):
+        """Le robot ouvre cette adresse dans un navigateur du serveur : seulement une page web
+        (http ou https), jamais un fichier local (`file://`) ni un autre schéma."""
+        valeur = (valeur or '').strip()
+        if valeur and not url_web(valeur):
+            raise serializers.ValidationError(
+                "Adresse attendue : une page web commençant par https:// (ou http://).")
+        if valeur:
+            # Refus visible sans DNS (localhost, nom de machine, adresse privée) dès la
+            # saisie ; le reste (nom qui résout vers le réseau interne, redirections) est
+            # tenu par le proxy de sortie du robot (egress.py).
+            from .egress import verifier_navigable
+            raison = verifier_navigable(valeur)
+            if raison:
+                raise serializers.ValidationError(
+                    f'Adresse refusée ({raison}) : le robot ne joint que des sites Internet.')
+        return valeur
 
     def validate_session_state(self, valeur):
         """Un état de navigateur illisible ferait échouer chaque synchro, avec une erreur
@@ -165,14 +193,25 @@ class SelecteursCatalogueSerializer(serializers.ModelSerializer):
 
 class SynchroCatalogueSerializer(serializers.ModelSerializer):
     fournisseur_nom = serializers.CharField(source='fournisseur.nom', read_only=True)
+    # Lien « Activer l'IA de cette application » quand l'IA du lab n'est pas prête
+    # (`ai_not_ready`) ou que le crédit du mois est épuisé (`ai_budget`), absent sinon.
+    manage_url = serializers.SerializerMethodField()
 
     class Meta:
         model = SynchroCatalogue
         fields = ['id', 'fournisseur', 'fournisseur_nom', 'statut', 'etape', 'message',
+                  'code_erreur', 'manage_url',
                   'pages_scannees', 'appels_mistral', 'articles_crees', 'articles_maj',
                   'prix_releves', 'articles_rattaches', 'ingredients_crees',
                   'articles_ignores', 'journal', 'demarre_le', 'termine_le']
         read_only_fields = fields
+
+    def get_manage_url(self, obj) -> str | None:
+        from .lab_ai import LabAIError, _ERRORS
+        code = (obj.code_erreur or '').removeprefix('ai_')
+        if code not in _ERRORS:
+            return None
+        return LabAIError(code).manage_url
 
 
 class IngredientSerializer(serializers.ModelSerializer):
@@ -319,6 +358,9 @@ class LigneCommandeCreateSerializer(serializers.ModelSerializer):
         model = LigneCommande
         fields = ['id', 'plat', 'quantite', 'prix_unitaire_snapshot']
         read_only_fields = ['prix_unitaire_snapshot']
+        # Une quantité nulle ou négative ferait baisser (ou rendre négatif) le total
+        # encaissé puis inscrit au journal de caisse ; bornée aussi en haut (entier SQL).
+        extra_kwargs = {'quantite': {'min_value': 1, 'max_value': 999}}
 
 
 class CommandeSerializer(serializers.ModelSerializer):
@@ -457,21 +499,6 @@ class VenteAgregeeSerializer(serializers.ModelSerializer):
         return obj.categorie.nom if obj.categorie else 'Global'
 
 
-class ConfigurationMistralSerializer(serializers.ModelSerializer):
-    """Accès à l'API, partagé par les trois usages (robot, recettes, événements)."""
-    class Meta:
-        model = ConfigurationMistral
-        fields = ['actif', 'api_key', 'modele', 'updated_at']
-        read_only_fields = ['updated_at']
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        key = data.get('api_key', '')
-        if key:
-            data['api_key'] = '••••••••'
-        return data
-
-
 class PromptMistralSerializer(serializers.Serializer):
     """Un prompt par usage. `contenu` vide = le défaut du code s'applique."""
     usage = serializers.CharField(read_only=True)
@@ -484,7 +511,7 @@ class PromptMistralSerializer(serializers.Serializer):
 
 class ConfigurationAgentEvenementsSerializer(serializers.ModelSerializer):
     """Paramètres propres à l'agent calendrier (ville, période). La clé et le modèle
-    sont dans ConfigurationMistral, le prompt dans PromptMistral."""
+    sont celles de l'IA du lab (Modal, par oauth-hub), le prompt dans PromptMistral."""
     class Meta:
         model = ConfigurationAgentEvenements
         fields = ['ville', 'mois', 'annee', 'updated_at']
