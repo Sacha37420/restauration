@@ -6,13 +6,13 @@ import {
   ConfigurationAgentEvenements, ConfigurationMeteo, PromptMistral,
 } from '../../core/api.service';
 import { labEnv } from '../../core/env';
-import { iaManageUrl } from '../../core/ia';
+import { AiStatusBannerComponent } from '../../shared/lab-ai/ai-status-banner.component';
 
 
 @Component({
   selector: 'app-parametres',
   standalone: true,
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, AiStatusBannerComponent],
   templateUrl: './parametres.component.html',
   styleUrl: './parametres.component.scss',
 })
@@ -45,11 +45,11 @@ export class ParametresComponent implements OnInit {
   testResult = signal<string | null>(null);
   testError = signal<string | null>(null);
 
-  // ── IA du lab : activée par chacun pour lui-même, dans oauth-hub ──
-  readonly iaManageUrl = iaManageUrl();
-  mistralError = signal<string | null>(null);
+  // ── IA du lab : activée par chacun pour lui-même, dans oauth-hub (état et lien :
+  //    `<app-ai-status-banner>`, rendu par le backend) ──
+  promptError = signal<string | null>(null);
 
-  // ── Mistral : les prompts, un par usage ──
+  // ── Prompts de l'IA du lab, un par usage ──
   prompts = signal<PromptMistral[]>([]);
   promptOuvert = signal<string | null>(null);
   promptSaving = signal<string | null>(null);
@@ -117,7 +117,7 @@ export class ParametresComponent implements OnInit {
       },
       error: err => {
         this.promptSaving.set(null);
-        this.mistralError.set(err.error?.detail ?? `Erreur ${err.status}`);
+        this.promptError.set(err.error?.detail ?? `Erreur ${err.status}`);
       },
     });
   }
@@ -126,7 +126,7 @@ export class ParametresComponent implements OnInit {
     if (!confirm(`Réinitialiser le prompt « ${p.libelle} » ?\n\nVotre version sera perdue.`)) return;
     this.api.resetPromptMistral(p.usage).subscribe({
       next: maj => this.remplacerPrompt(maj),
-      error: err => this.mistralError.set(err.error?.detail ?? `Erreur ${err.status}`),
+      error: err => this.promptError.set(err.error?.detail ?? `Erreur ${err.status}`),
     });
   }
 

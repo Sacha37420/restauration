@@ -3,12 +3,14 @@ import { FormsModule } from '@angular/forms';
 import {
   ApiService, Recette, LigneRecette, Ingredient, RecetteProposee, SousCategoriePlat,
 } from '../../core/api.service';
-import { erreurIA } from '../../core/ia';
+import { AiErrorComponent } from '../../shared/lab-ai/ai-error.component';
+import { AiStatusBannerComponent } from '../../shared/lab-ai/ai-status-banner.component';
+import { readAiError } from '../../shared/lab-ai/lab-ai';
 
 @Component({
   selector: 'app-recettes',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, AiStatusBannerComponent, AiErrorComponent],
   templateUrl: './recettes.component.html',
   styleUrl: './recettes.component.scss',
 })
@@ -19,14 +21,14 @@ export class RecettesComponent implements OnInit {
   ingredients = signal<Ingredient[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);
-  /** Lien « Activer l'IA de cette application » (IA du lab pas activée, ou crédit épuisé). */
-  iaLien = signal<string | null>(null);
+  /** Erreur `ai_*` de la génération (phrase et lien rendus par `<app-ai-error>`). */
+  erreurIa = signal<unknown>(null);
   showModal = signal(false);
   showDetail = signal(false);
   editing = signal<Recette | null>(null);
   detail = signal<Recette | null>(null);
 
-  // Génération Mistral : on propose, l'utilisateur valide, puis on enregistre.
+  // Génération par l'IA du lab : on propose, l'utilisateur valide, puis on enregistre.
   showGenModal = signal(false);
   showApercu = signal(false);
   generation = signal(false);
@@ -54,6 +56,7 @@ export class RecettesComponent implements OnInit {
     this.genForm = { demande: '', nb_portions: 4, vegetarien: false, sans_gluten: false, halal: false };
     this.proposee.set(null);
     this.error.set(null);
+    this.erreurIa.set(null);
     this.showGenModal.set(true);
   }
 
@@ -69,7 +72,7 @@ export class RecettesComponent implements OnInit {
     if (!this.genForm.demande.trim()) return;
     this.generation.set(true);
     this.error.set(null);
-    this.iaLien.set(null);
+    this.erreurIa.set(null);
     this.api.genererRecette(this.genForm.demande, this.genForm.nb_portions, this.contraintes())
       .subscribe({
         next: p => {
@@ -83,9 +86,11 @@ export class RecettesComponent implements OnInit {
         },
         error: err => {
           this.generation.set(false);
-          const ia = erreurIA(err);
-          this.iaLien.set(ia?.manage_url ?? null);
-          this.error.set(ia?.detail || err.error?.detail || `Erreur de génération : ${err.status}`);
+          if (readAiError(err)) {
+            this.erreurIa.set(err);
+          } else {
+            this.error.set(err.error?.detail || `Erreur de génération : ${err.status}`);
+          }
         },
       });
   }

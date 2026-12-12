@@ -403,7 +403,6 @@ class RecetteViewSet(viewsets.ModelViewSet):
         La recette est composée à partir du référentiel d'ingrédients : on peut donc
         la chiffrer au prix fournisseur avant même de l'enregistrer.
         """
-        from .ai_errors import ai_error_response
         from .lab_ai import LabAIError
         from .nomenclature import nomenclature, unites_autorisees
         from .recette_mistral import generer as generer_recette
@@ -423,12 +422,13 @@ class RecetteViewSet(viewsets.ModelViewSet):
                 demande, nb_portions, contraintes, nomenclature(), unites_autorisees(),
                 user_token=request.auth)
         except LabAIError as exc:
-            return ai_error_response(exc)
+            return Response(exc.as_dict(), status=exc.status)
         try:
             chiffree = _chiffrer_proposition(proposition)
         except (AttributeError, TypeError, ValueError, InvalidOperation):
             # Objet JSON rendu, mais pas à la forme d'une recette : jamais une 500.
-            return ai_error_response(LabAIError('bad_response'))
+            exc = LabAIError('bad_response')
+            return Response(exc.as_dict(), status=exc.status)
 
         return Response(chiffree)
 

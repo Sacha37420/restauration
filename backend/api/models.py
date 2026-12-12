@@ -272,6 +272,10 @@ class SynchroCatalogue(models.Model):
     # Code d'une erreur de l'IA (`ai_not_ready`, `ai_budget`, `ai_warming`…), vide sinon :
     # même code que la réponse d'une vue.
     code_erreur = models.CharField(max_length=40, blank=True, default='')
+    # État de l'activation quand `code_erreur` vaut `ai_not_ready` (`building`, `error`,
+    # `stopping`, `outdated`), vide sinon : avec le code, il suffit à reconstruire la
+    # phrase et le lien de l'erreur (`LabAIError(code, etat).as_dict()`, modal-ia I3 v7).
+    etat_ia = models.CharField(max_length=20, blank=True, default='')
     demarre_le = models.DateTimeField(default=timezone.now)
     termine_le = models.DateTimeField(null=True, blank=True)
 

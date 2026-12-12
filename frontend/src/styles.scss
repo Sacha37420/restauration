@@ -468,20 +468,3 @@ code, pre, .mono { font-family: var(--font-mono); }
     color: var(--text);
   }
 }
-
-/* Lien « Activer l'IA de cette application » (IA du lab, chantier « modal-ia ») :
-   dans une alerte d'erreur ou la page Paramétrage. Cible tactile ≥ 44 px. */
-.lien-ia {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin-left: var(--space-2);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-on);
-  font-weight: 600;
-  text-decoration: none;
-}
-.lien-ia:hover, .lien-ia:focus-visible { background: var(--accent-deep); }
-.ia-activer { margin: 0 0 var(--space-4); }

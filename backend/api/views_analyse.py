@@ -81,7 +81,6 @@ class EvenementViewSet(viewsets.ModelViewSet):
     def proposer_mistral(self, request):
         """Propose des événements via l'IA du lab SANS les enregistrer (aperçu à valider).
         Chemin d'URL historique (`proposer-mistral`) gardé : aucune route ne change."""
-        from .ai_errors import ai_error_response
         from .lab_ai import LabAIError
         from .mistral_agent import proposer_evenements
         ville = (request.data.get('ville') or '').strip()
@@ -97,7 +96,7 @@ class EvenementViewSet(viewsets.ModelViewSet):
         try:
             propositions = proposer_evenements(ville, mois, annee, user_token=request.auth)
         except LabAIError as exc:
-            return ai_error_response(exc)
+            return Response(exc.as_dict(), status=exc.status)
         return Response({'evenements': propositions})
 
     @action(detail=False, methods=['post'], url_path='enregistrer-lot')

@@ -2,12 +2,13 @@ import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, interval, switchMap } from 'rxjs';
 import { ApiService, Fournisseur, SynchroCatalogue } from '../../core/api.service';
-import { lienIA } from '../../core/ia';
+import { AiErrorComponent } from '../../shared/lab-ai/ai-error.component';
+import { AiStatusBannerComponent } from '../../shared/lab-ai/ai-status-banner.component';
 
 @Component({
   selector: 'app-fournisseurs',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, AiStatusBannerComponent, AiErrorComponent],
   templateUrl: './fournisseurs.component.html',
   styleUrl: './fournisseurs.component.scss',
 })
@@ -17,8 +18,6 @@ export class FournisseursComponent implements OnInit, OnDestroy {
   items = signal<Fournisseur[]>([]);
   loading = signal(true);
   error = signal<string | null>(null);
-  /** Lien « Activer l'IA » d'une synchronisation arrêtée par l'IA du lab (chemin sous l'origine). */
-  readonly lienIA = lienIA;
   showModal = signal(false);
   editing = signal<Fournisseur | null>(null);
 
@@ -159,7 +158,7 @@ export class FournisseursComponent implements OnInit, OnDestroy {
     if (!item.id) return;
     if (!confirm(
       `Oublier les XPath mémorisés pour "${item.nom}" ?\n\n` +
-      'La prochaine synchronisation redécouvrira le site via Mistral ' +
+      'La prochaine synchronisation redécouvrira le site via l\'IA du lab ' +
       '(plus lent et plus coûteux, mais utile si le site a changé).'
     )) return;
     this.api.oublierSelecteurs(item.id).subscribe({

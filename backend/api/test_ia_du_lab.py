@@ -55,6 +55,7 @@ KC_TOKEN = 'http://faux-keycloak:8080/realms/ssolab/protocol/openid-connect/toke
 MODAL = 'https://faux--restauration-chat.modal.run'
 URL_CLE = f'{HUB}/api/ai/{CLIENT_ID}/key'
 MANAGE_URL = f'/oauth-hub/ai?app={CLIENT_ID}'
+BUDGET_URL = '/oauth-hub/keys'
 CLE_MODAL = 'ws-SECRET-modal-0123'
 SECRET_SERVICE = 'secret-du-compte-de-service'
 SECRETS = (CLE_MODAL, 'wk-ID-modal', SECRET_SERVICE, 'jeton-du-service', HUB, MODAL, 'modal.run')
@@ -91,8 +92,8 @@ def cle_ok():
                      'key_secret': CLE_MODAL, 'endpoints': {'chat': MODAL}})
 
 
-def hub_409(code='not_ready'):
-    return Rep(409, {'code': code, 'detail': 'phrase du hub', 'state': None,
+def hub_409(code='not_ready', state=None):
+    return Rep(409, {'code': code, 'detail': 'phrase du hub', 'state': state,
                      'manage_url': '/oauth-hub/ai'})
 
 
@@ -187,8 +188,21 @@ class VuesIATests(_IA, TestCase):
                 self.assertEqual(r.status_code, 409, r.content)
                 self.assertEqual(r.json(), {'code': 'ai_not_ready',
                                             'detail': lab_ai._ERRORS['not_ready'][1],
-                                            'manage_url': MANAGE_URL})
+                                            'manage_url': MANAGE_URL,
+                                            'manage_label': "Activer l'IA de cette application"})
                 self.assertEqual(reseau.vers('modal'), [])
+
+    def test_ia_en_construction_409_avec_etat_et_libelle(self):
+        # Contrat v7 : l'état de l'activation choisit la phrase et le texte du lien.
+        for nom, vue in self.vues.items():
+            with self.subTest(nom):
+                self.reseau_ia(hub=[hub_409('not_ready', state='building')])
+                r = vue()
+                self.assertEqual(r.status_code, 409, r.content)
+                self.assertEqual(r.json(), lab_ai.LabAIError('not_ready', 'building').as_dict())
+                self.assertEqual((r.json()['state'], r.json()['manage_label'], r.json()['manage_url']),
+                                 ('building', 'Suivre la construction', MANAGE_URL))
+                self.assertIn('en cours de construction', r.json()['detail'])
 
     def test_budget_atteint_409_avec_lien(self):
         for nom, vue in self.vues.items():
@@ -196,7 +210,11 @@ class VuesIATests(_IA, TestCase):
                 self.reseau_ia(hub=[hub_409('budget_reached')])
                 r = vue()
                 self.assertEqual(r.status_code, 409)
-                self.assertEqual((r.json()['code'], r.json()['manage_url']), ('ai_budget', MANAGE_URL))
+                self.assertEqual(r.json(), {
+                    'code': 'ai_budget',
+                    'detail': "Crédit Modal du mois presque épuisé : l'IA reprend le mois prochain.",
+                    'manage_url': BUDGET_URL, 'manage_label': 'Voir ma consommation Modal'})
+                self.assertNotIn('state', r.json())
 
     def test_app_non_autorisee_403_sans_lien(self):
         for nom, vue in self.vues.items():
@@ -281,6 +299,33 @@ class VuesIATests(_IA, TestCase):
         r = self.vues['evenements']()
         self.assertEqual(r.json()['evenements'][0]['titre'], 'Fête')
 
+    def test_etat_de_l_ia_route_ai_status(self):
+        # GET /api/ai-status/ (contrat v7) : état pour la personne, jamais la clé.
+        reseau = self.reseau_ia()
+        r = self.client.get('/api/ai-status/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json(), {'ready': True, 'code': None, 'state': None})
+        self.assertEqual(r['Cache-Control'], 'no-store')
+        self.assertSansSecret(r)
+        (_, _, kw), = reseau.vers('hub')
+        self.assertEqual(kw['headers'], {'Authorization': f'Bearer {self.jeton}'})
+        self.assertEqual(reseau.vers('modal'), [])
+
+        self.reseau_ia(hub=[hub_409('not_ready', state='building')])
+        r = self.client.get('/api/ai-status/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()['ready'], r.json()['code'], r.json()['state'],
+                          r.json()['manage_label']),
+                         (False, 'not_ready', 'building', 'Suivre la construction'))
+
+        self.reseau_ia(hub=[hub_409('budget_reached')])
+        r = self.client.get('/api/ai-status/')
+        self.assertEqual((r.json()['code'], r.json()['manage_url']), ('budget', BUDGET_URL))
+
+    def test_ai_status_refuse_sans_jeton(self):
+        r = APIClient().get('/api/ai-status/')
+        self.assertIn(r.status_code, (401, 403))
+
     def test_saisie_de_cle_retiree(self):
         self.assertEqual(self.client.get('/api/mistral/configuration/').status_code, 404)
 
@@ -341,6 +386,31 @@ class RobotFournisseurIATests(_IA, TransactionTestCase):
         c.credentials(HTTP_AUTHORIZATION=f'Bearer {jeton("alice")}')
         data = c.get(f'/api/synchros-catalogue/{synchro.pk}/').json()
         self.assertEqual((data['code_erreur'], data['manage_url']), ('ai_not_ready', MANAGE_URL))
+        self.assertEqual(data['erreur_ia'], lab_ai.LabAIError('not_ready').as_dict())
+        self.assertEqual(synchro.etat_ia, '')
+
+    def test_ia_en_echec_de_construction_etat_garde_dans_la_synchro(self):
+        self.reseau_ia(hub=[hub_409('not_ready', state='error')])
+        synchro, _ = self._synchroniser()
+        self.assertEqual((synchro.code_erreur, synchro.etat_ia), ('ai_not_ready', 'error'))
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {jeton("alice")}')
+        data = c.get(f'/api/synchros-catalogue/{synchro.pk}/').json()
+        self.assertEqual(data['erreur_ia'], {
+            'code': 'ai_not_ready', 'state': 'error', 'manage_url': MANAGE_URL,
+            'detail': "La construction de l'IA de cette application a échoué.",
+            'manage_label': "Voir l'erreur et relancer"})
+        self.assertEqual(data['message'], data['erreur_ia']['detail'])
+
+    def test_budget_dans_la_synchro_lien_vers_mes_cles(self):
+        self.reseau_ia(hub=[hub_409('budget_reached')])
+        synchro, _ = self._synchroniser()
+        self.assertEqual((synchro.code_erreur, synchro.etat_ia), ('ai_budget', ''))
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {jeton("alice")}')
+        data = c.get(f'/api/synchros-catalogue/{synchro.pk}/').json()
+        self.assertEqual((data['erreur_ia']['manage_url'], data['erreur_ia']['manage_label']),
+                         (BUDGET_URL, 'Voir ma consommation Modal'))
 
     def test_modele_qui_demarre_code_warming(self):
         self.reseau_ia(modal=[Rep(503)])
@@ -354,6 +424,11 @@ class RobotFournisseurIATests(_IA, TransactionTestCase):
         synchro, pw = self._synchroniser('sub-alice')
         self.assertEqual(synchro.statut, 'echec')
         self.assertEqual(synchro.code_erreur, '')          # échec du robot, pas de l'IA
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {jeton("alice")}')
+        data = c.get(f'/api/synchros-catalogue/{synchro.pk}/').json()
+        self.assertIsNone(data['erreur_ia'])
+        self.assertIsNone(data['manage_url'])
         self.assertEqual(synchro.appels_mistral, 2)
         appels = reseau.vers('hub')
         self.assertEqual(len(appels), 2)
@@ -413,6 +488,7 @@ class MigrationPurgeTests(TransactionTestCase):
             colonnes = [c.name for c in connection.introspection.get_table_description(cur, 'synchro_catalogue')]
         self.assertIn('owner_sub', colonnes)
         self.assertIn('code_erreur', colonnes)
+        self.assertIn('etat_ia', colonnes)
         # Aucune table de l'app ne garde une colonne de clé d'IA (la seule `api_key`
         # restante est celle de Météo-France, qui n'est pas une IA).
         with connection.cursor() as cur:

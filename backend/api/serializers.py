@@ -193,25 +193,36 @@ class SelecteursCatalogueSerializer(serializers.ModelSerializer):
 
 class SynchroCatalogueSerializer(serializers.ModelSerializer):
     fournisseur_nom = serializers.CharField(source='fournisseur.nom', read_only=True)
-    # Lien « Activer l'IA de cette application » quand l'IA du lab n'est pas prête
-    # (`ai_not_ready`) ou que le crédit du mois est épuisé (`ai_budget`), absent sinon.
+    # Erreur de l'IA du lab, rendue comme par une vue (`LabAIError.as_dict()` : code,
+    # phrase, lien et son texte, état) ; `null` si la synchronisation n'a pas échoué
+    # à cause de l'IA. `manage_url` reste exposé seul pour compatibilité.
+    erreur_ia = serializers.SerializerMethodField()
     manage_url = serializers.SerializerMethodField()
 
     class Meta:
         model = SynchroCatalogue
         fields = ['id', 'fournisseur', 'fournisseur_nom', 'statut', 'etape', 'message',
-                  'code_erreur', 'manage_url',
+                  'code_erreur', 'erreur_ia', 'manage_url',
                   'pages_scannees', 'appels_mistral', 'articles_crees', 'articles_maj',
                   'prix_releves', 'articles_rattaches', 'ingredients_crees',
                   'articles_ignores', 'journal', 'demarre_le', 'termine_le']
         read_only_fields = fields
 
-    def get_manage_url(self, obj) -> str | None:
+    @staticmethod
+    def _erreur(obj):
         from .lab_ai import LabAIError, _ERRORS
         code = (obj.code_erreur or '').removeprefix('ai_')
         if code not in _ERRORS:
             return None
-        return LabAIError(code).manage_url
+        return LabAIError(code, obj.etat_ia or None)
+
+    def get_erreur_ia(self, obj) -> dict | None:
+        exc = self._erreur(obj)
+        return exc.as_dict() if exc else None
+
+    def get_manage_url(self, obj) -> str | None:
+        exc = self._erreur(obj)
+        return exc.manage_url if exc else None
 
 
 class IngredientSerializer(serializers.ModelSerializer):
