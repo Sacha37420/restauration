@@ -17,7 +17,8 @@ relit à CHAQUE appel : une modification du prompt prend effet immédiatement.
 
 Toute erreur de l'IA est une `lab_ai.LabAIError` (une réponse qui n'est pas un objet
 JSON, ou tronquée, devient `bad_response`) ; une vue la rend par
-`ai_errors.ai_error_response`, le robot l'enregistre dans sa synchronisation.
+`Response(exc.as_dict(), status=exc.status)`, le robot en garde code et état
+dans sa synchronisation (`code_erreur`, `etat_ia`).
 """
 import json
 

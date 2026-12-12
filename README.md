@@ -117,11 +117,20 @@ et la route `mistral/configuration/` ont été retirés, la clé Mistral effacé
 `0029`) ; les prompts restent modifiables dans **Paramétrage**.
 
 - Une vue paie avec le jeton de la personne qui demande ; en cas d'échec elle répond
-  `{"code": "ai_<code>", "detail", "manage_url"?}` (jamais 500) et la page affiche le lien
-  « Activer l'IA de cette application ».
+  `LabAIError.as_dict()` — `{"code": "ai_<code>", "detail", "manage_url"?, "manage_label"?,
+  "state"?}` (jamais 500). La page l'affiche par `<app-ai-error>` (`frontend/src/app/shared/lab-ai/`,
+  copie identique du gabarit) : la phrase et, s'il y en a un, le lien vers oauth-hub dont le
+  texte (`manage_label`) vient du backend — « Activer l'IA de cette application », « Suivre la
+  construction », « Voir ma consommation Modal »…
+- `GET /api/ai-status/` rend l'état de l'IA pour la personne connectée ; le bandeau
+  `<app-ai-status-banner />` l'affiche en tête des écrans Recettes, Analyse — événements,
+  Fournisseurs et dans la carte IA de Paramétrage (rien si l'IA est prête).
 - Le robot tourne dans un thread après la requête : il paie au nom de la personne qui a lancé
   la synchronisation (`SynchroCatalogue.owner_sub`, `on_behalf_of`) et enregistre `ai_<code>`
-  dans `code_erreur`.
+  dans `code_erreur` et l'état de l'activation dans `etat_ia` ; l'API de la synchronisation en
+  rend `erreur_ia` (même corps qu'une vue).
+- Délais : `LAB_AI_WAIT_S=55` (démarrage du modèle) et `LAB_AI_TIMEOUT_S=55`, sous le
+  `timeout = 120` de gunicorn.
 - **Sortie réseau du robot** (`backend/api/egress.py`) : Chromium passe tout son trafic par un
   proxy local qui n'accepte qu'Internet — chaque connexion (navigation, chaque saut de
   redirection, sous-ressource, worker, WebSocket) est vérifiée après résolution DNS et ouverte

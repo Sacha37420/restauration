@@ -778,10 +778,11 @@ def synchroniser(synchro_id):
         synchro.statut = 'succes'
         synchro.etape = 'Terminé'
     except lab_ai.LabAIError as exc:
-        # Même code que la réponse d'une vue (`ai_<code>`) : le frontend affiche le
-        # message et, pour `ai_not_ready`/`ai_budget`, le lien « Activer l'IA ».
+        # Même code que la réponse d'une vue (`ai_<code>`), plus l'état de l'activation :
+        # le sérialiseur en refait `exc.as_dict()` (phrase et lien de l'erreur).
         synchro.statut = 'echec'
         synchro.code_erreur = f'ai_{exc.code}'
+        synchro.etat_ia = exc.state or ''
         synchro.message = exc.detail
         synchro.etape = 'Échec'
     except RobotErreur as exc:

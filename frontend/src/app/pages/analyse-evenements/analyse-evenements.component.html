@@ -4,6 +4,8 @@
     <button class="btn btn-secondary" (click)="nouveau()">+ Ajouter à la main</button>
   </div>
 
+  <app-ai-status-banner />
+
   <!-- Filtres -->
   <div class="card filters">
     <div class="form-group">
@@ -20,19 +22,15 @@
     </div>
     <div class="filters-actions">
       <button class="btn btn-primary btn-sm" (click)="load()">Afficher</button>
-      <button class="btn btn-stripe btn-sm" [disabled]="propLoading()" (click)="completerMistral()">
+      <button class="btn btn-stripe btn-sm" [disabled]="propLoading()" (click)="completerIA()">
         {{ propLoading() ? 'IA…' : '🤖 Compléter avec l’IA' }}
       </button>
     </div>
   </div>
 
   @if (error()) { <div class="alert alert-danger">{{ error() }}</div> }
-  @if (propError()) {
-    <div class="alert alert-danger">
-      {{ propError() }}
-      @if (iaLien()) { <a class="lien-ia" [href]="iaLien()">Activer l'IA de cette application</a> }
-    </div>
-  }
+  @if (propError()) { <div class="alert alert-danger">{{ propError() }}</div> }
+  <app-ai-error [error]="erreurIa()" />
 
   <!-- Aperçu des propositions de l'IA (non enregistrées) -->
   @if (propositions(); as props) {

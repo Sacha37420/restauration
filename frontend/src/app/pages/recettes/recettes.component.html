@@ -7,11 +7,10 @@
     </div>
   </div>
 
+  <app-ai-status-banner />
+
   @if (error()) {
-    <div class="alert alert-danger">
-      {{ error() }}
-      @if (iaLien()) { <a class="lien-ia" [href]="iaLien()">Activer l'IA de cette application</a> }
-    </div>
+    <div class="alert alert-danger">{{ error() }}</div>
   }
 
   @if (loading()) {
@@ -161,6 +160,7 @@
             <label><input type="checkbox" [(ngModel)]="genForm.halal" name="halal" /> Halal</label>
           </div>
         </div>
+        <app-ai-error [error]="erreurIa()" />
         <div class="form-actions">
           <button type="button" class="btn btn-secondary" (click)="showGenModal.set(false)">Annuler</button>
           <button type="submit" class="btn btn-primary" [disabled]="generation()">

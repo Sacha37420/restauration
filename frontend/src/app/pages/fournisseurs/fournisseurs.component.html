@@ -4,6 +4,8 @@
     <button class="btn btn-primary" (click)="openCreate()">+ Nouveau fournisseur</button>
   </div>
 
+  <app-ai-status-banner />
+
   @if (error()) {
     <div class="alert alert-danger">{{ error() }}</div>
   }
@@ -181,13 +183,11 @@
 
         <p><strong>{{ s.etape }}</strong></p>
 
-        @if (s.message) {
-          <div class="alert alert-danger">
-            {{ s.message }}
-            @if (lienIA(s.manage_url); as lien) {
-              <a class="lien-ia" [href]="lien">Activer l'IA de cette application</a>
-            }
-          </div>
+        @if (s.erreur_ia) {
+          <!-- Synchronisation arrêtée par l'IA du lab : phrase et lien rendus par le backend. -->
+          <app-ai-error [error]="s.erreur_ia" />
+        } @else if (s.message) {
+          <div class="alert alert-danger">{{ s.message }}</div>
         }
 
         <div class="form-row">

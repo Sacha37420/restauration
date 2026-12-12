@@ -197,11 +197,10 @@
       elle-même ; le robot fournisseur utilise le compte de la personne qui lance la
       synchronisation.
     </p>
-    <p class="ia-activer">
-      <a class="lien-ia" [href]="iaManageUrl">Activer l'IA de cette application</a>
-    </p>
+    <!-- État de l'IA pour vous (rien s'il est prêt) : phrase et lien rendus par le backend. -->
+    <app-ai-status-banner />
 
-    @if (mistralError()) { <div class="alert alert-error">{{ mistralError() }}</div> }
+    @if (promptError()) { <div class="alert alert-error">{{ promptError() }}</div> }
 
     <!-- ── Prompts, un par usage ── -->
     <h3 style="margin-top:1.75rem">

@@ -184,6 +184,9 @@ couleurs du bouton Stripe, le README et la règle du chemin à portes (hors chan
 
 ## Lot 7 — Coffre des secrets sous une clé propre (`VAULT_ENCRYPTION_KEY`)   ·   statut : livré
 **Objectif :** les secrets chiffrés de l'app (Stripe, SMTP, Mistral, Météo, portails fournisseurs) ne dépendent plus de `SECRET_KEY` (chantier « failles », F7 → I3).
+*Annotation du 2026-12-12 (modal-ia) :* la clé Mistral ne fait plus partie du coffre — remplacée par l'IA du lab
+(Modal, par oauth-hub), effacée par la migration `0029_purger_cle_ia` et sa table retirée par `0030_lab_ai` (lot 9).
+Le coffre garde les secrets non-IA (Stripe, SMTP, Météo, portails fournisseurs).
 **Constat [C] :** `EncryptedTextField` dérivait sa clé Fernet de `SECRET_KEY` et rendait **le texte chiffré** quand le
 déchiffrement échouait : faire tourner `SECRET_KEY` détruisait en silence les secrets, une fuite de `SECRET_KEY` les livrait.
 **Tâches :**
@@ -228,6 +231,42 @@ découpée dans ce fuseau commencerait à 7 h, heure de Paris. Les clôtures uti
 - [ ] `ng build` vert
 - [ ] Suite backend entière verte par `deploy` ; `run_tests` (cloisonnement) vert
 **Vérifié le :**
+
+## Lot 9 — IA par Modal (chantier « modal-ia »)   ·   statut : livré
+**Objectif :** plus aucune clé d'IA dans l'app : robot fournisseur, génération de recettes et calendrier d'événements
+passent par l'IA du lab (Modal, compte de chaque utilisateur, par oauth-hub).
+**Tâches :**
+- [x] `backend/api/lab_ai.py` et `enregistrer_ia` (copies identiques du gabarit), `backend/lab-ai.json` (service `chat`)
+- [x] Vues : jeton de la personne (`user_token`) ; robot : `on_behalf_of=SynchroCatalogue.owner_sub` ; erreur ⇒ `ai_<code>`, jamais 500
+- [x] Migrations `0029_purger_cle_ia` (clé Mistral effacée sans déchiffrement) et `0030_lab_ai` (table retirée,
+  `owner_sub`, `code_erreur`) ; route et écran de saisie de clé retirés ; prompts gardés
+- [x] Commandes publiques lisibles avec leur jeton seulement (`0031_commande_jeton_public`) ; sortie réseau du robot
+  par un proxy qui refuse toute adresse privée (`api/egress.py`)
+**Tests à passer avant de clore le lot :**
+- [x] `api/test_ia_du_lab.py`, `api/test_egress.py`, `api/test_commande_publique_jeton.py` ; suite entière verte
+**Vérifié le :** 2026-12-12 — PR #5 (`c7db5c2`, `f2c5c3b`) : 270 tests OK, `makemigrations --check` propre, `ng build` OK.
+
+## Lot 10 — IA lisible côté utilisateur (modal-ia, contrat v7)   ·   statut : livré
+**Objectif :** dire à chacun où en est l'IA de l'app pour lui (pas activée, en construction, en échec, à mettre à jour,
+crédit épuisé), avant l'échec, avec le bon lien vers oauth-hub — sans libellé écrit en dur dans l'app.
+**Tâches :**
+- [x] `lab_ai.py`, `enregistrer_ia.py`, `api/test_lab_ai_identite.py`, `api/test_lab_ai.py`, `api/test_enregistrer_ia.py`
+  et `frontend/src/app/shared/lab-ai/` recopiés à l'identique du gabarit (sha256 vérifiés par le test d'identité)
+- [x] `GET /api/ai-status/` (`lab_ai.status_view`) ; toute erreur d'IA rendue par `LabAIError.as_dict()`
+  (`manage_label`, `state` en plus) ; `api/ai_errors.py` retiré
+- [x] Robot : `SynchroCatalogue.etat_ia` (migration `0032_synchro_etat_ia`) ; la synchronisation expose `erreur_ia`
+  (`as_dict()` reconstruit du code et de l'état) ; `manage_url` gardé pour compatibilité
+- [x] `lab-ai.json` : `"title": "Restauration"` ; défauts `LAB_AI_WAIT_S=55`, `LAB_AI_TIMEOUT_S=55`
+- [x] Frontend : `<app-ai-status-banner />` sur Recettes, Analyse — événements, Fournisseurs, Paramétrage (carte IA) ;
+  `<app-ai-error>` pour la génération de recette, les propositions d'événements et la synchronisation ; plus de lien
+  « Activer l'IA… » en dur (`core/ia.ts` et le style `.lien-ia` retirés)
+**Tests à passer avant de clore le lot :**
+- [x] `api/test_ia_du_lab.py` : 409 `building` (état, phrase, « Suivre la construction »), budget (lien `/oauth-hub/keys`,
+  « Voir ma consommation Modal »), état gardé dans la synchronisation, `/api/ai-status/` (prête, en construction, budget,
+  `no-store`, sans jeton refusé) ; test d'identité ; suite entière verte ; `ng build` vert
+**Vérifié le :** 2026-12-12 — non déployé. `bash chantiers/tests/essai.sh restauration` (code du clone) : 290 tests OK ;
+`makemigrations --check` : aucun changement ; `ng build` OK ; `lab-ai.spec.ts` sous Node : 9/9. `title` ne doit partir
+qu'après le déploiement d'oauth-hub (A2).
 
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant

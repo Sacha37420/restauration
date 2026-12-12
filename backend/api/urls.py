@@ -1,5 +1,6 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
+from . import lab_ai
 from .views import (
     CategoriePlatViewSet, SousCategoriePlatViewSet,
     FournisseurViewSet, UniteViewSet, IngredientViewSet,
@@ -54,6 +55,8 @@ router.register('caisse/ecritures', EcritureCaisseViewSet)
 
 urlpatterns = [
     path('', include(router.urls)),
+    # État de l'IA du lab pour l'utilisateur (bandeau des écrans d'IA) — modal-ia I3 v7
+    path('ai-status/', lab_ai.status_view),
     path('stripe/configuration/', ConfigurationStripeView.as_view(), name='stripe-configuration'),
     path('stripe/checkout/', CreerSessionCheckoutView.as_view(), name='stripe-checkout'),
     path('stripe/webhook/', WebhookStripeView.as_view(), name='stripe-webhook'),

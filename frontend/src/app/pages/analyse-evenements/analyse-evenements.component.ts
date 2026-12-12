@@ -2,12 +2,14 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe } from '@angular/common';
 import { ApiService, Evenement } from '../../core/api.service';
-import { erreurIA } from '../../core/ia';
+import { AiErrorComponent } from '../../shared/lab-ai/ai-error.component';
+import { AiStatusBannerComponent } from '../../shared/lab-ai/ai-status-banner.component';
+import { readAiError } from '../../shared/lab-ai/lab-ai';
 
 @Component({
   selector: 'app-analyse-evenements',
   standalone: true,
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, AiStatusBannerComponent, AiErrorComponent],
   templateUrl: './analyse-evenements.component.html',
   styleUrl: './analyse-evenements.component.scss',
 })
@@ -25,12 +27,12 @@ export class AnalyseEvenementsComponent implements OnInit {
   // Édition / ajout manuel
   editing = signal<Evenement | null>(null);
 
-  // Propositions Mistral (aperçu non enregistré)
+  // Propositions de l'IA du lab (aperçu non enregistré)
   propositions = signal<Evenement[] | null>(null);
   propLoading = signal(false);
   propError = signal<string | null>(null);
-  /** Lien « Activer l'IA de cette application » (IA du lab pas activée, ou crédit épuisé). */
-  iaLien = signal<string | null>(null);
+  /** Erreur `ai_*` des propositions (phrase et lien rendus par `<app-ai-error>`). */
+  erreurIa = signal<unknown>(null);
 
   ngOnInit(): void { this.load(); }
 
@@ -69,17 +71,19 @@ export class AnalyseEvenementsComponent implements OnInit {
   }
 
   // ── IA du lab ──
-  completerMistral(): void {
+  completerIA(): void {
     if (!this.ville || !this.annee) { this.propError.set('Renseigne une ville et une année.'); return; }
     this.propLoading.set(true);
     this.propError.set(null);
-    this.iaLien.set(null);
+    this.erreurIa.set(null);
     this.api.proposerEvenementsMistral({ ville: this.ville, mois: this.mois, annee: this.annee }).subscribe({
       next: r => { this.propositions.set(r.evenements.map(x => ({ ...x }))); this.propLoading.set(false); },
       error: err => {
-        const ia = erreurIA(err);
-        this.iaLien.set(ia?.manage_url ?? null);
-        this.propError.set(ia?.detail || err.error?.detail || `Erreur ${err.status}`);
+        if (readAiError(err)) {
+          this.erreurIa.set(err);
+        } else {
+          this.propError.set(err.error?.detail || `Erreur ${err.status}`);
+        }
         this.propLoading.set(false);
       },
     });
@@ -87,7 +91,7 @@ export class AnalyseEvenementsComponent implements OnInit {
   retirerProposition(i: number): void {
     this.propositions.update(p => (p ?? []).filter((_, idx) => idx !== i));
   }
-  annulerPropositions(): void { this.propositions.set(null); this.propError.set(null); }
+  annulerPropositions(): void { this.propositions.set(null); this.propError.set(null); this.erreurIa.set(null); }
   enregistrerPropositions(): void {
     const props = this.propositions();
     if (!props?.length) return;

@@ -24,7 +24,10 @@ export interface SynchroCatalogue {
   etape?: string; message?: string;
   /** `ai_<code>` quand l'IA du lab a arrêté la synchronisation, vide sinon. */
   code_erreur?: string;
-  /** Lien « Activer l'IA de cette application » (`ai_not_ready`, `ai_budget`), sinon null. */
+  /** Erreur de l'IA du lab qui a arrêté la synchronisation (`LabAIError.as_dict()` :
+   *  code, phrase, lien et son texte, état), `null` sinon — rendue par `<app-ai-error>`. */
+  erreur_ia?: Record<string, unknown> | null;
+  /** Lien seul (compatibilité) ; l'interface lit `erreur_ia`. */
   manage_url?: string | null;
   pages_scannees?: number; appels_mistral?: number;
   articles_crees?: number; articles_maj?: number; prix_releves?: number;
@@ -66,7 +69,7 @@ export interface Recette {
 export interface IngredientPropose {
   nom: string; quantite: string; unite: string;
   existant: boolean;
-  /** L'unité proposée par Mistral n'était pas dans la liste autorisée. */
+  /** L'unité proposée par l'IA n'était pas dans la liste autorisée. */
   unite_corrigee?: boolean; unite_proposee?: string;
   prix_unitaire?: string | null; cout?: string | null;
 }
@@ -291,7 +294,7 @@ export class ApiService {
   synchroniserFournisseur(id: number): Observable<SynchroCatalogue> {
     return this.http.post<SynchroCatalogue>(this.url(`fournisseurs/${id}/synchroniser/`), {});
   }
-  /** Vide le cache de XPath : la prochaine synchro redécouvrira le site via Mistral. */
+  /** Vide le cache de XPath : la prochaine synchro redécouvrira le site via l'IA du lab. */
   oublierSelecteurs(id: number): Observable<void> {
     return this.http.post<void>(this.url(`fournisseurs/${id}/oublier-selecteurs/`), {});
   }
@@ -384,7 +387,7 @@ export class ApiService {
     return this.http.delete<void>(this.url(`recettes/${id}/`));
   }
 
-  // Génération de recette (Mistral) — propose, puis l'utilisateur valide.
+  // Génération de recette (IA du lab) — propose, puis l'utilisateur valide.
   genererRecette(demande: string, nbPortions: number, contraintes: string[]): Observable<RecetteProposee> {
     return this.http.post<RecetteProposee>(this.url('recettes/generer/'), {
       demande, nb_portions: nbPortions, contraintes,
