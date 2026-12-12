@@ -21,18 +21,23 @@
     <div class="filters-actions">
       <button class="btn btn-primary btn-sm" (click)="load()">Afficher</button>
       <button class="btn btn-stripe btn-sm" [disabled]="propLoading()" (click)="completerMistral()">
-        {{ propLoading() ? 'Mistral…' : '🤖 Compléter via Mistral' }}
+        {{ propLoading() ? 'IA…' : '🤖 Compléter avec l’IA' }}
       </button>
     </div>
   </div>
 
   @if (error()) { <div class="alert alert-danger">{{ error() }}</div> }
-  @if (propError()) { <div class="alert alert-danger">{{ propError() }}</div> }
+  @if (propError()) {
+    <div class="alert alert-danger">
+      {{ propError() }}
+      @if (iaLien()) { <a class="lien-ia" [href]="iaLien()">Activer l'IA de cette application</a> }
+    </div>
+  }
 
-  <!-- Aperçu des propositions Mistral (non enregistrées) -->
+  <!-- Aperçu des propositions de l'IA (non enregistrées) -->
   @if (propositions(); as props) {
     <div class="card preview">
-      <h3>Propositions Mistral — à valider ({{ props.length }})</h3>
+      <h3>Propositions de l’IA — à valider ({{ props.length }})</h3>
       <p class="hint">Vérifie, corrige, retire les lignes douteuses, puis enregistre. Rien n'est sauvegardé tant que tu n'as pas cliqué « Enregistrer ».</p>
       <table class="data-table">
         <thead><tr><th>Titre</th><th>Début</th><th>Fin</th><th>Surplus</th><th>Conf.</th><th></th></tr></thead>

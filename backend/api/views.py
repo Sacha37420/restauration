@@ -110,7 +110,7 @@ class FournisseurViewSet(viewsets.ModelViewSet):
     def synchroniser(self, request, pk=None):
         """Lance le robot de catalogue en tâche de fond.
 
-        Un scan dure plusieurs minutes (navigation + appels Mistral + pagination) :
+        Un scan dure plusieurs minutes (navigation + appels à l'IA + pagination) :
         on ne peut pas le faire dans le cycle de la requête. On répond immédiatement
         avec la SynchroCatalogue, que le client interroge pour suivre l'avancement.
         """
@@ -130,8 +130,11 @@ class FournisseurViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        # Le robot tourne après la fin de la requête : il fait payer l'IA du lab au
+        # nom de la personne qui lance la synchronisation (`sub` mémorisé, D1).
         synchro = SynchroCatalogue.objects.create(
-            fournisseur=fournisseur, etape='Démarrage…')
+            fournisseur=fournisseur, etape='Démarrage…',
+            owner_sub=getattr(request.user, 'sub', '') or '')
 
         from .robot_fournisseur import synchroniser as lancer
         threading.Thread(target=lancer, args=(synchro.id,), daemon=True).start()
@@ -400,9 +403,10 @@ class RecetteViewSet(viewsets.ModelViewSet):
         La recette est composée à partir du référentiel d'ingrédients : on peut donc
         la chiffrer au prix fournisseur avant même de l'enregistrer.
         """
+        from .ai_errors import ai_error_response
+        from .lab_ai import LabAIError
         from .nomenclature import nomenclature, unites_autorisees
         from .recette_mistral import generer as generer_recette
-        from .robot_mistral import RobotErreur, RobotNonConfigure
 
         demande = (request.data.get('demande') or '').strip()
         if not demande:
@@ -416,13 +420,17 @@ class RecetteViewSet(viewsets.ModelViewSet):
 
         try:
             proposition = generer_recette(
-                demande, nb_portions, contraintes, nomenclature(), unites_autorisees())
-        except RobotNonConfigure as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except RobotErreur as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+                demande, nb_portions, contraintes, nomenclature(), unites_autorisees(),
+                user_token=request.auth)
+        except LabAIError as exc:
+            return ai_error_response(exc)
+        try:
+            chiffree = _chiffrer_proposition(proposition)
+        except (AttributeError, TypeError, ValueError, InvalidOperation):
+            # Objet JSON rendu, mais pas à la forme d'une recette : jamais une 500.
+            return ai_error_response(LabAIError('bad_response'))
 
-        return Response(_chiffrer_proposition(proposition))
+        return Response(chiffree)
 
     @action(detail=False, methods=['post'], url_path='enregistrer-generee')
     def enregistrer_generee(self, request):

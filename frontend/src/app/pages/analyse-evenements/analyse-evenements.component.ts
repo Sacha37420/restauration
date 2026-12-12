@@ -2,6 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DecimalPipe } from '@angular/common';
 import { ApiService, Evenement } from '../../core/api.service';
+import { erreurIA } from '../../core/ia';
 
 @Component({
   selector: 'app-analyse-evenements',
@@ -28,6 +29,8 @@ export class AnalyseEvenementsComponent implements OnInit {
   propositions = signal<Evenement[] | null>(null);
   propLoading = signal(false);
   propError = signal<string | null>(null);
+  /** Lien « Activer l'IA de cette application » (IA du lab pas activée, ou crédit épuisé). */
+  iaLien = signal<string | null>(null);
 
   ngOnInit(): void { this.load(); }
 
@@ -65,14 +68,20 @@ export class AnalyseEvenementsComponent implements OnInit {
     this.api.deleteEvenement(e.id).subscribe({ next: () => this.load() });
   }
 
-  // ── Mistral ──
+  // ── IA du lab ──
   completerMistral(): void {
     if (!this.ville || !this.annee) { this.propError.set('Renseigne une ville et une année.'); return; }
     this.propLoading.set(true);
     this.propError.set(null);
+    this.iaLien.set(null);
     this.api.proposerEvenementsMistral({ ville: this.ville, mois: this.mois, annee: this.annee }).subscribe({
       next: r => { this.propositions.set(r.evenements.map(x => ({ ...x }))); this.propLoading.set(false); },
-      error: err => { this.propError.set(err.error?.detail ?? `Erreur ${err.status}`); this.propLoading.set(false); },
+      error: err => {
+        const ia = erreurIA(err);
+        this.iaLien.set(ia?.manage_url ?? null);
+        this.propError.set(ia?.detail || err.error?.detail || `Erreur ${err.status}`);
+        this.propLoading.set(false);
+      },
     });
   }
   retirerProposition(i: number): void {

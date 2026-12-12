@@ -4,11 +4,10 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 
 from .models import (
-    ConfigurationAgentEvenements, ConfigurationMeteo, ConfigurationMistral, PromptMistral,
+    ConfigurationAgentEvenements, ConfigurationMeteo, PromptMistral,
 )
 from .serializers import (
     ConfigurationAgentEvenementsSerializer, ConfigurationMeteoSerializer,
-    ConfigurationMistralSerializer,
 )
 from .permissions import IsManager
 from . import prompts
@@ -23,28 +22,6 @@ def _int_or_none(value, current):
         return int(value)
     except (ValueError, TypeError):
         return current
-
-
-class ConfigurationMistralView(APIView):
-    """Clé, modèle et activation — partagés par les trois usages de Mistral."""
-    permission_classes = [IsAuthenticated, IsManager]
-
-    def get(self, request):
-        return Response(ConfigurationMistralSerializer(ConfigurationMistral.get()).data)
-
-    def put(self, request):
-        cfg = ConfigurationMistral.get()
-        data = request.data
-
-        cfg.actif = bool(data.get('actif', cfg.actif))
-        cfg.modele = data.get('modele', cfg.modele) or 'mistral-large-latest'
-
-        key = data.get('api_key', '')
-        if key and not key.startswith(_MASKED_PREFIX):
-            cfg.api_key = key
-
-        cfg.save()
-        return Response(ConfigurationMistralSerializer(cfg).data)
 
 
 def _prompt_expose(usage, libelle):

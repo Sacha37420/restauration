@@ -144,7 +144,10 @@ class CommandePubliqueSansEmployeTest(_Base):
         commande = self._commande()
         self._encaisser(commande, role='serveur')
         self.assertEqual(Paiement.objects.get(commande=commande).confirme_par, 'serveur')
-        r = APIClient().get(f'/api/public/commandes/{commande.pk}/')
+        from .views_public import _nouveau_jeton
+        jeton, empreinte = _nouveau_jeton()
+        Commande.objects.filter(pk=commande.pk).update(jeton_public_empreinte=empreinte)
+        r = APIClient().get(f'/api/public/commandes/{commande.pk}/', HTTP_X_COMMANDE_JETON=jeton)
         self.assertEqual(r.status_code, status.HTTP_200_OK)
         self.assertEqual(r.data['paiement']['confirme_par'], '')
         self.assertTrue(r.data['encaissement']['close'])
@@ -240,6 +243,7 @@ class CaisseChaineTest(_StripeMixin, _Base):
         r = anonyme.post('/api/public/commandes/', {'numero_table': 7}, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)
         libre = Commande.objects.get(pk=r.data['id'])
+        anonyme.credentials(HTTP_X_COMMANDE_JETON=r.data['jeton'])
         r = anonyme.post(f'/api/public/commandes/{libre.pk}/lignes/',
                              {'plat': self.plat.pk, 'quantite': 1}, format='json')
         self.assertEqual(r.status_code, status.HTTP_201_CREATED, r.content)

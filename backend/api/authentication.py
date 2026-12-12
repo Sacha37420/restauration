@@ -12,6 +12,9 @@ class KeycloakUser:
     def __init__(self, claims: dict) -> None:
         self.email: str = claims.get('email', '')
         self.username: str = claims.get('preferred_username', self.email)
+        # `sub` Keycloak, immuable : c'est au nom de ce compte qu'une tâche de fond
+        # (robot fournisseur) fait payer l'IA du lab (`on_behalf_of`, contrat modal-ia).
+        self.sub: str = claims.get('sub') or ''
         self.claims = claims
         self.pk = self.email
 

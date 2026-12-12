@@ -79,8 +79,11 @@ class EvenementViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['post'], url_path='proposer-mistral')
     def proposer_mistral(self, request):
-        """Propose des événements via Mistral SANS les enregistrer (aperçu à valider)."""
-        from .mistral_agent import proposer_evenements, AgentNonConfigure
+        """Propose des événements via l'IA du lab SANS les enregistrer (aperçu à valider).
+        Chemin d'URL historique (`proposer-mistral`) gardé : aucune route ne change."""
+        from .ai_errors import ai_error_response
+        from .lab_ai import LabAIError
+        from .mistral_agent import proposer_evenements
         ville = (request.data.get('ville') or '').strip()
         annee = request.data.get('annee')
         mois = request.data.get('mois') or None
@@ -88,12 +91,13 @@ class EvenementViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'ville et annee sont requis.'},
                             status=status.HTTP_400_BAD_REQUEST)
         try:
-            propositions = proposer_evenements(ville, mois, int(annee))
-        except AgentNonConfigure as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        except Exception as exc:
-            return Response({'detail': f'Échec de l\'appel Mistral : {exc}'},
-                            status=status.HTTP_502_BAD_GATEWAY)
+            annee = int(annee)
+        except (TypeError, ValueError):
+            return Response({'detail': 'annee invalide.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            propositions = proposer_evenements(ville, mois, annee, user_token=request.auth)
+        except LabAIError as exc:
+            return ai_error_response(exc)
         return Response({'evenements': propositions})
 
     @action(detail=False, methods=['post'], url_path='enregistrer-lot')

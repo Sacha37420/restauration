@@ -2,12 +2,17 @@
   <div class="page-header">
     <h2>Recettes</h2>
     <div class="actions">
-      <button class="btn btn-secondary" (click)="openGenerer()">✨ Générer avec Mistral</button>
+      <button class="btn btn-secondary" (click)="openGenerer()">✨ Générer avec l’IA</button>
       <button class="btn btn-primary" (click)="openCreate()">+ Nouvelle recette</button>
     </div>
   </div>
 
-  @if (error()) { <div class="alert alert-danger">{{ error() }}</div> }
+  @if (error()) {
+    <div class="alert alert-danger">
+      {{ error() }}
+      @if (iaLien()) { <a class="lien-ia" [href]="iaLien()">Activer l'IA de cette application</a> }
+    </div>
+  }
 
   @if (loading()) {
     <p class="loading">Chargement…</p>
@@ -131,7 +136,7 @@
     <div class="modal" (click)="$event.stopPropagation()">
       <h3>✨ Générer une recette</h3>
       <p class="hint">
-        Mistral compose une recette <strong>originale</strong> à partir de vos ingrédients
+        L’IA compose une recette <strong>originale</strong> à partir de vos ingrédients
         (aucune recette n'est copiée d'un site existant), et la chiffre au prix de vos
         fournisseurs. Vous validerez avant tout enregistrement.
       </p>

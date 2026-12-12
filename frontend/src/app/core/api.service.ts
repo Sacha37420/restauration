@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { apiUrl } from './env';
 
@@ -10,7 +10,7 @@ export interface Fournisseur {
   /** Écriture seule. Vide = « ne change rien » (le serveur ne le renvoie jamais). */
   mot_de_passe?: string;
   mot_de_passe_defini?: boolean; robot_pret?: boolean;
-  /** Mistral rattache les articles rapportés à un ingrédient (ou en crée un). */
+  /** L'IA rattache les articles rapportés à un ingrédient (ou en crée un). */
   rattachement_auto?: boolean;
   /** Sert au robot quand le site exige un magasin/drive pour afficher ses prix. */
   code_postal?: string;
@@ -22,6 +22,10 @@ export interface SynchroCatalogue {
   id?: number; fournisseur: number; fournisseur_nom?: string;
   statut: 'en_cours' | 'succes' | 'echec';
   etape?: string; message?: string;
+  /** `ai_<code>` quand l'IA du lab a arrêté la synchronisation, vide sinon. */
+  code_erreur?: string;
+  /** Lien « Activer l'IA de cette application » (`ai_not_ready`, `ai_budget`), sinon null. */
+  manage_url?: string | null;
   pages_scannees?: number; appels_mistral?: number;
   articles_crees?: number; articles_maj?: number; prix_releves?: number;
   articles_rattaches?: number; ingredients_crees?: number; articles_ignores?: number;
@@ -164,10 +168,6 @@ export interface Utilisateur {
   enabled?: boolean;
   invitation_envoyee?: boolean;
   detail?: string;
-}
-/** Accès à l'API Mistral — partagé par les 3 usages (robot, recettes, événements). */
-export interface ConfigurationMistral {
-  actif: boolean; api_key: string; modele: string; updated_at?: string;
 }
 /** Un prompt par usage. `contenu` vide côté serveur = le défaut du code s'applique. */
 export interface PromptMistral {
@@ -498,27 +498,32 @@ export class ApiService {
     return this.http.post<Paiement>(this.url(`commandes/${commandeId}/confirmer-paiement/`), { methode });
   }
 
-  // API publique (sans auth — table client)
+  // API publique (sans auth — table client). Une commande se désigne par son id ET le
+  // jeton rendu à sa création (`publicCreateCommande`), présenté dans l'en-tête
+  // X-Commande-Jeton — jamais dans l'URL. Sans lui, le serveur répond 404.
+  private jetonCommande(jeton: string): { headers: HttpHeaders } {
+    return { headers: new HttpHeaders({ 'X-Commande-Jeton': jeton }) };
+  }
   publicGetPlats(): Observable<Plat[]> {
     return this.http.get<Plat[]>(this.urlPublic('plats/'));
   }
-  publicCreateCommande(numeroTable: number, email?: string): Observable<Commande> {
-    return this.http.post<Commande>(this.urlPublic('commandes/'), { numero_table: numeroTable, email });
+  publicCreateCommande(numeroTable: number, email?: string): Observable<Commande & { jeton: string }> {
+    return this.http.post<Commande & { jeton: string }>(this.urlPublic('commandes/'), { numero_table: numeroTable, email });
   }
-  publicGetCommande(id: number): Observable<Commande> {
-    return this.http.get<Commande>(this.urlPublic(`commandes/${id}/`));
+  publicGetCommande(id: number, jeton: string): Observable<Commande> {
+    return this.http.get<Commande>(this.urlPublic(`commandes/${id}/`), this.jetonCommande(jeton));
   }
-  publicAddLigne(commandeId: number, platId: number, quantite: number): Observable<LigneCommande> {
-    return this.http.post<LigneCommande>(this.urlPublic(`commandes/${commandeId}/lignes/`), { plat: platId, quantite });
+  publicAddLigne(commandeId: number, jeton: string, platId: number, quantite: number): Observable<LigneCommande> {
+    return this.http.post<LigneCommande>(this.urlPublic(`commandes/${commandeId}/lignes/`), { plat: platId, quantite }, this.jetonCommande(jeton));
   }
-  publicDeleteLigne(commandeId: number, ligneId: number): Observable<void> {
-    return this.http.delete<void>(this.urlPublic(`commandes/${commandeId}/lignes/${ligneId}/`));
+  publicDeleteLigne(commandeId: number, jeton: string, ligneId: number): Observable<void> {
+    return this.http.delete<void>(this.urlPublic(`commandes/${commandeId}/lignes/${ligneId}/`), this.jetonCommande(jeton));
   }
-  publicPayer(commandeId: number, methode: string, email?: string): Observable<Paiement> {
-    return this.http.post<Paiement>(this.urlPublic(`commandes/${commandeId}/payer/`), { methode, email });
+  publicPayer(commandeId: number, jeton: string, methode: string, email?: string): Observable<Paiement> {
+    return this.http.post<Paiement>(this.urlPublic(`commandes/${commandeId}/payer/`), { methode, email }, this.jetonCommande(jeton));
   }
-  publicStripeCheckout(commandeId: number, email?: string): Observable<{ checkout_url: string }> {
-    return this.http.post<{ checkout_url: string }>(this.urlPublic(`commandes/${commandeId}/stripe-checkout/`), { email });
+  publicStripeCheckout(commandeId: number, jeton: string, email?: string): Observable<{ checkout_url: string }> {
+    return this.http.post<{ checkout_url: string }>(this.urlPublic(`commandes/${commandeId}/stripe-checkout/`), { email }, this.jetonCommande(jeton));
   }
 
   // Factures (PDF généré localement, gratuit ; envoi par email optionnel)
@@ -602,13 +607,8 @@ export class ApiService {
     return this.http.post<{ id: string; enabled: boolean }>(this.url(`utilisateurs/${id}/etat/`), { enabled });
   }
 
-  // Mistral — accès partagé par le robot fournisseur, les recettes et les événements
-  getConfigurationMistral(): Observable<ConfigurationMistral> {
-    return this.http.get<ConfigurationMistral>(this.url('mistral/configuration/'));
-  }
-  updateConfigurationMistral(data: Partial<ConfigurationMistral>): Observable<ConfigurationMistral> {
-    return this.http.put<ConfigurationMistral>(this.url('mistral/configuration/'), data);
-  }
+  // Prompts de l’IA — partagés par le robot fournisseur, les recettes et les événements
+
   getPromptsMistral(): Observable<PromptMistral[]> {
     return this.http.get<PromptMistral[]>(this.url('mistral/prompts/'));
   }
