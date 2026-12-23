@@ -7,7 +7,8 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import transaction
 
-from .models import LigneCommande, VenteAgregee, CategoriePlat
+from . import constants
+from .models import EcritureCaisse, LigneCommande, VenteAgregee, CategoriePlat
 
 COLONNES = ['date', 'categorie', 'montant_ht', 'montant_ttc', 'quantite']
 
@@ -28,15 +29,19 @@ def _ht(ttc: Decimal, taux: Decimal) -> Decimal:
 def recalculer_depuis_commandes(annee, mois) -> int:
     """Agrège les commandes PAYÉES de la période. Stocke une ligne par
     (jour, catégorie) + une ligne globale (categorie NULL) par jour.
-    Remplace les lignes source='commandes' de la période."""
+    Remplace les lignes source='commandes' de la période.
+
+    Un encaissement annulé (écriture inverse au journal de caisse) n'est plus
+    une vente : sa commande est exclue."""
     debut, fin = _periode(annee, mois)
     lignes = (
         LigneCommande.objects
         .filter(
             commande__created_at__date__gte=debut,
             commande__created_at__date__lte=fin,
-            commande__paiement__statut__nom='paye',
+            commande__paiement__statut__nom__in=constants.STATUTS_PAIEMENT_PAYE,
         )
+        .exclude(commande__ecritures_caisse__type=EcritureCaisse.TYPE_ANNULATION)
         .select_related('commande', 'plat__sous_categorie__categorie')
     )
 
