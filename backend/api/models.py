@@ -95,8 +95,13 @@ class Ingredient(models.Model):
 
     @property
     def meilleur_prix_unitaire(self):
+        """Meilleur prix HT par unité de l'ingrédient (au kg, au g, à la pièce…).
+
+        Seuls comptent les articles dont le contenu est exprimé dans l'unité de
+        l'ingrédient : un article au kg rattaché à un ingrédient au g donnerait un
+        prix mille fois trop fort (ou trop faible), et un coût matière faux."""
         prix = [a.prix_unitaire for a in self.articles_disponibles
-                if a.prix_unitaire is not None]
+                if a.prix_unitaire is not None and a.unite_id == self.unite_id]
         return min(prix) if prix else None
 
     def __str__(self):

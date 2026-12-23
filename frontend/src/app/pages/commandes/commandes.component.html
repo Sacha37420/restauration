@@ -12,7 +12,7 @@
         <select [(ngModel)]="filterStatut" name="filterStatut">
           <option value="">Tous</option>
           @for (s of statuts(); track s.id) {
-            <option [value]="s.id">{{ s.nom }}</option>
+            <option [value]="s.id">{{ libelle(s.nom) }}</option>
           }
         </select>
       </div>
@@ -21,7 +21,7 @@
         <select [(ngModel)]="filterCanal" name="filterCanal">
           <option value="">Tous</option>
           @for (c of canaux(); track c.id) {
-            <option [value]="c.id">{{ c.nom }}</option>
+            <option [value]="c.id">{{ libelle(c.nom) }}</option>
           }
         </select>
       </div>
@@ -64,25 +64,32 @@
             <tr>
               <td><strong>#{{ item.id }}</strong></td>
               <td>{{ item.created_at | date:'dd/MM HH:mm' }}</td>
-              <td>{{ item.canal_detail?.nom ?? item.canal }}</td>
+              <td>{{ item.canal_detail ? libelle(item.canal_detail.nom) : canalName(item.canal) }}</td>
               <td>{{ item.numero_table ?? '—' }}</td>
               <td>
                 <select class="statut-select"
                         (change)="updateStatut(item, +$any($event.target).value)">
                   @for (s of statuts(); track s.id) {
-                    <option [value]="s.id" [selected]="s.id === item.statut">{{ s.nom }}</option>
+                    <option [value]="s.id" [selected]="s.id === item.statut">{{ libelle(s.nom) }}</option>
                   }
                 </select>
               </td>
-              <td>{{ total(item) | number:'1.2-2' }} €</td>
+              <!-- La liste de l'API ne porte ni les lignes ni le paiement : sans eux, afficher
+                   « 0,00 € » ou « Non payé » serait faux. Le détail les donne. -->
+              <td>
+                @if (item.lignes_commande) { {{ total(item) | number:'1.2-2' }} € }
+                @else { <span class="hint" title="Voir le détail de la commande">—</span> }
+              </td>
               <td>
                 @if (item.paiement) {
                   <span class="badge" [class.badge-green]="item.paiement.statut_detail?.nom === 'paye'"
                         [class.badge-blue]="item.paiement.statut_detail?.nom !== 'paye'">
-                    {{ item.paiement.statut_detail?.nom ?? item.paiement.statut }}
+                    {{ libelle(item.paiement.statut_detail?.nom) }}
                   </span>
-                } @else {
+                } @else if (item.paiement === null) {
                   <span class="badge badge-grey">Non payé</span>
+                } @else {
+                  <span class="hint" title="Voir le détail de la commande">—</span>
                 }
               </td>
               <td class="actions">
@@ -111,7 +118,7 @@
           <label>Canal</label>
           <select [(ngModel)]="createForm.canal" name="canal" required>
             @for (c of canaux(); track c.id) {
-              <option [value]="c.id">{{ c.nom }}</option>
+              <option [value]="c.id">{{ libelle(c.nom) }}</option>
             }
           </select>
         </div>
@@ -133,8 +140,8 @@
     <div class="modal modal-lg" (click)="$event.stopPropagation()">
       <div class="detail-header">
         <h3>Commande #{{ selectedCommande()!.id }}</h3>
-        <span class="badge badge-blue">{{ selectedCommande()!.statut_detail?.nom }}</span>
-        <span class="badge badge-grey">{{ selectedCommande()!.canal_detail?.nom }}</span>
+        <span class="badge badge-blue">{{ libelle(selectedCommande()!.statut_detail?.nom) }}</span>
+        <span class="badge badge-grey">{{ libelle(selectedCommande()!.canal_detail?.nom) }}</span>
         @if (selectedCommande()!.numero_table) {
           <span class="badge badge-grey">Table {{ selectedCommande()!.numero_table }}</span>
         }
@@ -151,7 +158,7 @@
               <td>{{ l.prix_unitaire_snapshot | number:'1.2-2' }} €</td>
               <td>{{ l.quantite * l.prix_unitaire_snapshot | number:'1.2-2' }} €</td>
               <td class="actions">
-                @if (!estClose(selectedCommande())) {
+                @if (!estClose(selectedCommande()) && !selectedCommande()!.paiement) {
                   <button class="btn btn-danger btn-sm" (click)="deleteLigne(l.id!)"
                           [attr.aria-label]="'Retirer ' + platName(l.plat)">✕</button>
                 }
@@ -168,9 +175,14 @@
         </tbody>
       </table>
 
-      <!-- Ajouter un plat (impossible une fois la commande encaissée) -->
+      @if (ligneError()) { <div class="alert alert-danger">{{ ligneError() }}</div> }
+
+      <!-- Ajouter un plat (impossible une fois la commande encaissée, ou son règlement en attente) -->
       @if (estClose(selectedCommande())) {
         <p class="commande-close">Commande encaissée : ses lignes et son montant ne se modifient plus.</p>
+      } @else if (selectedCommande()!.paiement) {
+        <p class="commande-close">Règlement en attente : les lignes ne se modifient plus. Encaissez la
+          commande, puis ouvrez-en une nouvelle pour des articles supplémentaires.</p>
       } @else {
       <h4>Ajouter un plat</h4>
       <form class="ligne-form" (ngSubmit)="addLigne()">
@@ -206,9 +218,9 @@
           <div class="paiement-info">
             <span class="badge" [class.badge-green]="selectedCommande()!.paiement!.statut_detail?.nom === 'paye'"
                   [class.badge-blue]="selectedCommande()!.paiement!.statut_detail?.nom !== 'paye'">
-              {{ selectedCommande()!.paiement!.statut_detail?.nom }}
+              {{ libelle(selectedCommande()!.paiement!.statut_detail?.nom) }}
             </span>
-            <span>{{ selectedCommande()!.paiement!.montant | number:'1.2-2' }} € — {{ selectedCommande()!.paiement!.methode }}</span>
+            <span>{{ selectedCommande()!.paiement!.montant | number:'1.2-2' }} € — {{ libelle(selectedCommande()!.paiement!.methode) }}</span>
             @if (selectedCommande()!.paiement!.confirme_par) {
               <span class="paiement-confirme">Encaissé par {{ selectedCommande()!.paiement!.confirme_par }}</span>
             }
@@ -245,7 +257,7 @@
                   <label>Méthode</label>
                   <select [(ngModel)]="paiementForm.methode" name="methodeConfirm">
                     @for (m of methodesPaiement; track m) {
-                      <option [value]="m">{{ m }}</option>
+                      <option [value]="m">{{ libelle(m) }}</option>
                     }
                   </select>
                 </div>
@@ -263,7 +275,7 @@
                 <label>Méthode</label>
                 <select [(ngModel)]="paiementForm.methode" name="methode">
                   @for (m of methodesPaiement; track m) {
-                    <option [value]="m">{{ m }}</option>
+                    <option [value]="m">{{ libelle(m) }}</option>
                   }
                 </select>
               </div>

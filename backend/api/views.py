@@ -385,6 +385,15 @@ class RecetteViewSet(viewsets.ModelViewSet):
 
         serializer = LigneRecetteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        # unique_together(recette, ingredient) : `recette` ne passe pas par le
+        # sérialiseur, qui ne peut donc pas le vérifier — sans ce contrôle, un
+        # doublon finissait en IntegrityError (500).
+        if LigneRecette.objects.filter(
+                recette=recette, ingredient=serializer.validated_data['ingredient']).exists():
+            return Response(
+                {'ingredient': ["Cet ingrédient figure déjà dans la recette. Pour changer sa "
+                                "quantité, retirez la ligne puis ajoutez-la de nouveau."]},
+                status=status.HTTP_400_BAD_REQUEST)
         serializer.save(recette=recette)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -641,6 +650,18 @@ class CommandeViewSet(viewsets.ModelViewSet):
             status=status.HTTP_409_CONFLICT,
         )
 
+    @staticmethod
+    def _refus_paiement_en_attente():
+        # Même règle que la page publique (`_commande_modifiable`) : le montant d'un
+        # paiement en attente est figé à sa création ; changer les lignes ensuite
+        # ferait encaisser (et facturer) un autre total que celui de la commande.
+        return Response(
+            {'detail': "Un règlement est déjà en attente pour cette commande : ses lignes ne "
+                       "se modifient plus. Encaissez-la, puis ouvrez une nouvelle commande "
+                       "pour les articles supplémentaires."},
+            status=status.HTTP_409_CONFLICT,
+        )
+
     def update(self, request, *args, **kwargs):
         commande = self.get_object()
         if caisse.est_close(commande) and (
@@ -703,6 +724,8 @@ class CommandeViewSet(viewsets.ModelViewSet):
 
         if caisse.est_close(commande):
             return self._refus_close()
+        if Paiement.objects.filter(commande=commande).exists():
+            return self._refus_paiement_en_attente()
         serializer = LigneCommandeCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         plat = serializer.validated_data['plat']
@@ -715,6 +738,8 @@ class CommandeViewSet(viewsets.ModelViewSet):
         commande = self.get_object()
         if caisse.est_close(commande):
             return self._refus_close()
+        if Paiement.objects.filter(commande=commande).exists():
+            return self._refus_paiement_en_attente()
         ligne = get_object_or_404(LigneCommande, pk=ligne_id, commande=commande)
         ligne.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -814,9 +839,13 @@ class CommandeViewSet(viewsets.ModelViewSet):
         if email:
             try:
                 invoices.envoyer_facture(facture, email)
-            except Exception as exc:  # SMTP indisponible / mal configuré
+            except Exception:  # SMTP indisponible / mal configuré
+                # Le texte d'une erreur SMTP peut porter l'adresse du serveur ou sa
+                # réponse : il va au journal, la personne reçoit une phrase fixe.
+                logger.exception("Envoi de la facture %s par email échoué", facture.numero)
                 return Response(
-                    {'detail': f"Échec de l'envoi de l'email : {exc}"},
+                    {'detail': "L'email n'a pas pu être envoyé. Vérifiez l'adresse et le "
+                               "paramétrage SMTP (Paramétrage → Envoi des emails), puis réessayez."},
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 

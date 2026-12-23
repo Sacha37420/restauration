@@ -59,6 +59,12 @@ class CreerSessionCheckoutView(APIView):
         except Commande.DoesNotExist:
             return Response({'detail': 'Commande introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
+        # Déjà encaissée : le webhook ignorerait ce second paiement (idempotence), la
+        # carte serait débitée sans aucune écriture de caisse.
+        if caisse.est_close(commande):
+            return Response({'detail': 'Cette commande est déjà réglée.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
         config = ConfigurationStripe.get()
         if not config.stripe_secret_key:
             return Response(
@@ -123,7 +129,8 @@ class WebhookStripeView(APIView):
             return Response({'detail': 'Signature invalide.'}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.exception('Erreur inattendue lors de construct_event: %s', e)
-            return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            # Route publique : jamais le texte de l'exception.
+            return Response({'detail': 'Événement illisible.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             if event.type == 'checkout.session.completed':
@@ -134,7 +141,8 @@ class WebhookStripeView(APIView):
                     self._enregistrer_paiement(commande_id, session)
         except Exception as e:
             logger.exception('Erreur lors du traitement de l\'événement Stripe: %s', e)
-            return Response({'detail': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response({'detail': "Erreur lors du traitement de l'événement."},
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         return Response({'status': 'ok'})
 
