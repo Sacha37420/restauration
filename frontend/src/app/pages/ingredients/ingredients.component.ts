@@ -22,6 +22,7 @@ export class IngredientsComponent implements OnInit {
   error = signal<string | null>(null);
   showModal = signal(false);
   showMouvModal = signal(false);
+  mouvError = signal<string | null>(null);
   editing = signal<Ingredient | null>(null);
   selectedIngredient = signal<Ingredient | null>(null);
   filterAlertes = signal(false);
@@ -81,6 +82,7 @@ export class IngredientsComponent implements OnInit {
   openMouvement(item: Ingredient): void {
     this.selectedIngredient.set(item);
     this.mouvForm = { type: 'entree', quantite: 0, raison: '' };
+    this.mouvError.set(null);
     this.showMouvModal.set(true);
   }
 
@@ -95,10 +97,19 @@ export class IngredientsComponent implements OnInit {
   saveMouvement(): void {
     const ing = this.selectedIngredient();
     if (!ing?.id) return;
+    this.mouvError.set(null);
     this.api.createMouvementStock({
       ingredient: ing.id,
       ...this.mouvForm,
-    }).subscribe({ next: () => { this.showMouvModal.set(false); this.load(); } });
+    }).subscribe({
+      next: () => { this.showMouvModal.set(false); this.load(); },
+      error: err => {
+        const q = err.error?.quantite;
+        this.mouvError.set(Array.isArray(q) && q.length
+          ? q.join(' ')
+          : "Le mouvement n'a pas été enregistré. Vérifiez la quantité, puis réessayez.");
+      },
+    });
   }
 
   delete(item: Ingredient): void {

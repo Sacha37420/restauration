@@ -97,9 +97,11 @@
                         <button class="btn btn-primary" (click)="addToCart(plat)">Ajouter</button>
                       } @else {
                         <div class="qty-ctrl">
-                          <button class="qty-btn" (click)="decrement({ plat, quantite: quantiteInCart(plat) })">−</button>
-                          <span class="qty-val">{{ quantiteInCart(plat) }}</span>
-                          <button class="qty-btn" (click)="addToCart(plat)">+</button>
+                          <button class="qty-btn" (click)="decrement({ plat, quantite: quantiteInCart(plat) })"
+                                  [attr.aria-label]="'Un ' + plat.nom + ' de moins'">−</button>
+                          <span class="qty-val" aria-live="polite">{{ quantiteInCart(plat) }}</span>
+                          <button class="qty-btn" (click)="addToCart(plat)"
+                                  [attr.aria-label]="'Un ' + plat.nom + ' de plus'">+</button>
                         </div>
                       }
                     </div>
@@ -112,7 +114,8 @@
 
         <!-- Barre panier flottante -->
         @if (cartCount() > 0) {
-          <div class="cart-bar" (click)="goToCart()">
+          <div class="cart-bar" role="button" tabindex="0" (click)="goToCart()"
+               (keydown.enter)="goToCart()" (keydown.space)="$event.preventDefault(); goToCart()">
             <span class="cart-bar-count">{{ cartCount() }} article{{ cartCount() > 1 ? 's' : '' }}</span>
             <span class="cart-bar-label">Voir mon panier</span>
             <span class="cart-bar-total">{{ cartTotal() | number:'1.2-2' }} €</span>
@@ -138,12 +141,15 @@
                 </div>
                 <div class="cart-item-ctrl">
                   <div class="qty-ctrl">
-                    <button class="qty-btn" (click)="decrement(item)">−</button>
-                    <span class="qty-val">{{ item.quantite }}</span>
-                    <button class="qty-btn" (click)="increment(item)">+</button>
+                    <button class="qty-btn" (click)="decrement(item)"
+                            [attr.aria-label]="'Un ' + item.plat.nom + ' de moins'">−</button>
+                    <span class="qty-val" aria-live="polite">{{ item.quantite }}</span>
+                    <button class="qty-btn" (click)="increment(item)"
+                            [attr.aria-label]="'Un ' + item.plat.nom + ' de plus'">+</button>
                   </div>
                   <span class="cart-item-subtotal">{{ item.quantite * +item.plat.prix_unitaire | number:'1.2-2' }} €</span>
-                  <button class="cart-item-remove" (click)="removeItem(item)" title="Retirer">✕</button>
+                  <button class="cart-item-remove" (click)="removeItem(item)" title="Retirer"
+                          [attr.aria-label]="'Retirer ' + item.plat.nom + ' du panier'">✕</button>
                 </div>
               </li>
             }
