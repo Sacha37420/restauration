@@ -453,12 +453,34 @@ class RecetteViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Le nom de la recette est obligatoire.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
+        # Valeurs issues d'un texte libre : un nombre illisible ou négatif est refusé (400),
+        # jamais une 500.
+        try:
+            temps_preparation = int(data.get('temps_preparation') or 0)
+            nb_portions = max(1, int(data.get('nb_portions') or 1))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Le temps de préparation et le nombre de portions '
+                                       'doivent être des nombres entiers.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if temps_preparation < 0:
+            return Response({'detail': 'Le temps de préparation ne peut pas être négatif.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        plat_data = data.get('plat') or {}
+        if plat_data.get('creer'):
+            try:
+                prix_saisi = Decimal(str(plat_data.get('prix_unitaire') or 0))
+            except (InvalidOperation, ValueError):
+                prix_saisi = Decimal('0')
+            if prix_saisi < 0:
+                return Response({'detail': 'Le prix de vente ne peut pas être négatif.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+
         with transaction.atomic():
             recette = Recette.objects.create(
                 nom=nom[:200],
                 instructions_html=data.get('instructions_html') or '',
-                temps_preparation=int(data.get('temps_preparation') or 0),
-                nb_portions=max(1, int(data.get('nb_portions') or 1)),
+                temps_preparation=temps_preparation,
+                nb_portions=nb_portions,
             )
 
             for ligne in (data.get('ingredients') or []):
@@ -482,12 +504,8 @@ class RecetteViewSet(viewsets.ModelViewSet):
                     existante.save(update_fields=['quantite'])
 
             plat = None
-            plat_data = data.get('plat') or {}
             if plat_data.get('creer'):
-                try:
-                    prix = Decimal(str(plat_data.get('prix_unitaire') or 0))
-                except (InvalidOperation, ValueError):
-                    prix = Decimal('0')
+                prix = prix_saisi
                 plat = Plat.objects.create(
                     nom=(plat_data.get('nom') or recette.nom)[:200],
                     description=plat_data.get('description') or '',

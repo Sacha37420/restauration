@@ -357,3 +357,38 @@ class MessagesSansDetailTechniqueTest(_Base):
                                  HTTP_STRIPE_SIGNATURE='t=1,v1=x')
         self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertNotIn('interne', r.data['detail'])
+
+
+class EnregistrerGenereeBornesTest(_Base):
+    """Une recette générée vient d'un texte libre : refus (400) plutôt qu'une erreur 500."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_authenticate(user=_staff('manager'))
+
+    def _enregistrer(self, **extra):
+        payload = {'nom': 'Tarte', 'ingredients': [], **extra}
+        return self.client.post('/api/recettes/enregistrer-generee/', payload, format='json')
+
+    def test_temps_non_numerique_refuse(self):
+        r = self._enregistrer(temps_preparation='une demi-heure')
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Recette.objects.filter(nom='Tarte').exists())
+
+    def test_temps_negatif_refuse(self):
+        r = self._enregistrer(temps_preparation=-5)
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Recette.objects.filter(nom='Tarte').exists())
+
+    def test_prix_negatif_refuse(self):
+        r = self._enregistrer(plat={'creer': True, 'prix_unitaire': -3})
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(Recette.objects.filter(nom='Tarte').exists())
+        self.assertFalse(Plat.objects.filter(nom='Tarte').exists())
+
+    def test_valeurs_valides_acceptees(self):
+        r = self._enregistrer(temps_preparation='25',
+                              plat={'creer': True, 'prix_unitaire': '9.5'})
+        self.assertEqual(r.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Recette.objects.get(nom='Tarte').temps_preparation, 25)
+        self.assertTrue(Plat.objects.get(nom='Tarte').actif)
