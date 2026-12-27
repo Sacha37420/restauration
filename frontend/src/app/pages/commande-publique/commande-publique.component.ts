@@ -239,7 +239,7 @@ export class CommandePubliqueComponent implements OnInit {
 
   submitOrder(): void {
     if (!this.tableId()) {
-      this.error.set('Numéro de table manquant dans l\'URL (?table=X).');
+      this.error.set('Table inconnue : scannez le QR code posé sur votre table pour commander.');
       return;
     }
     if (this.cart().length === 0) return;

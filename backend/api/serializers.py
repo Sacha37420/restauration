@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from django.urls import reverse
@@ -265,6 +266,8 @@ class LigneRecetteSerializer(serializers.ModelSerializer):
     class Meta:
         model = LigneRecette
         fields = ['id', 'ingredient', 'quantite']
+        # Une quantité nulle ou négative fausserait le coût matière de la recette.
+        extra_kwargs = {'quantite': {'min_value': Decimal('0.001')}}
 
 
 class RecetteSerializer(serializers.ModelSerializer):
@@ -307,6 +310,12 @@ class PlatSerializer(serializers.ModelSerializer):
             'sans_gluten', 'halal', 'vegetarien', 'actif', 'recette',
             'sous_categorie', 'sous_categorie_detail',
         ]
+        # Le prix est recopié dans chaque ligne de commande puis encaissé : jamais
+        # négatif. Le taux de TVA est un pourcentage.
+        extra_kwargs = {
+            'prix_unitaire': {'min_value': Decimal('0')},
+            'taux_tva': {'min_value': Decimal('0'), 'max_value': Decimal('100')},
+        }
 
     def get_photo(self, obj) -> str | None:
         if not obj.photo_path:
@@ -443,12 +452,34 @@ class PlageTravailSerializer(serializers.ModelSerializer):
         model = PlageTravail
         fields = ['id', 'employe', 'debut', 'fin', 'note']
 
+    def validate(self, attrs):
+        debut = attrs.get('debut', getattr(self.instance, 'debut', None))
+        fin = attrs.get('fin', getattr(self.instance, 'fin', None))
+        if debut and fin and fin <= debut:
+            raise serializers.ValidationError(
+                {'fin': ["La fin de la plage doit être postérieure à son début."]})
+        return attrs
+
 
 class MouvementStockSerializer(serializers.ModelSerializer):
     class Meta:
         model = MouvementStock
         fields = ['id', 'ingredient', 'employe', 'type', 'quantite', 'date', 'raison']
         read_only_fields = ['date']
+
+    def validate(self, attrs):
+        # Le sens du mouvement est porté par son type : une entrée négative serait
+        # une sortie déguisée, un ajustement fixe un stock qui ne peut être négatif.
+        type_ = attrs.get('type', getattr(self.instance, 'type', None))
+        quantite = attrs.get('quantite', getattr(self.instance, 'quantite', None))
+        if quantite is not None:
+            if type_ in ('entree', 'sortie') and quantite <= 0:
+                raise serializers.ValidationError(
+                    {'quantite': ["La quantité d'une entrée ou d'une sortie doit être positive."]})
+            if type_ == 'ajustement' and quantite < 0:
+                raise serializers.ValidationError(
+                    {'quantite': ["Un ajustement fixe le stock : la quantité ne peut être négative."]})
+        return attrs
 
 
 class FactureSerializer(serializers.ModelSerializer):
@@ -484,6 +515,14 @@ class EvenementSerializer(serializers.ModelSerializer):
         fields = ['id', 'ville', 'titre', 'date_debut', 'date_fin',
                   'surplus_frequentation', 'confiance', 'source', 'created_at']
         read_only_fields = ['created_at']
+
+    def validate(self, attrs):
+        debut = attrs.get('date_debut', getattr(self.instance, 'date_debut', None))
+        fin = attrs.get('date_fin', getattr(self.instance, 'date_fin', None))
+        if debut and fin and fin < debut:
+            raise serializers.ValidationError(
+                {'date_fin': ["La date de fin ne peut précéder la date de début."]})
+        return attrs
 
 
 class DonneeMeteoHoraireSerializer(serializers.ModelSerializer):

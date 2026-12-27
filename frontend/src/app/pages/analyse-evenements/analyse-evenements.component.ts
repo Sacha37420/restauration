@@ -61,7 +61,14 @@ export class AnalyseEvenementsComponent implements OnInit {
     const obs = e.id ? this.api.updateEvenement(e.id, e) : this.api.createEvenement(e);
     obs.subscribe({
       next: () => { this.editing.set(null); this.load(); },
-      error: err => this.error.set(err.error ? JSON.stringify(err.error) : `Erreur ${err.status}`),
+      error: err => {
+        // Message du champ en faute (ex. date de fin avant le début), jamais le corps brut.
+        const e = err.error ?? {};
+        const champ = [...(e.date_fin ?? []), ...(e.date_debut ?? []), ...(e.titre ?? []), ...(e.ville ?? [])];
+        this.error.set(champ.length
+          ? champ.join(' ')
+          : (typeof e.detail === 'string' ? e.detail : "L'événement n'a pas été enregistré. Réessayez."));
+      },
     });
   }
 

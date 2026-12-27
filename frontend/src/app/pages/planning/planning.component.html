@@ -58,6 +58,7 @@
   <div class="modal-backdrop" (click)="close()">
     <div class="modal" (click)="$event.stopPropagation()">
       <h3>{{ editing() ? 'Modifier' : 'Nouvelle' }} plage de travail</h3>
+      @if (formError()) { <div class="alert alert-danger">{{ formError() }}</div> }
       <form (ngSubmit)="save()">
         <div class="form-group">
           <label>Employé *</label>

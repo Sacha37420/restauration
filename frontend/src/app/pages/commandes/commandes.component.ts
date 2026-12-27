@@ -8,6 +8,17 @@ import { KeycloakService } from '../../core/keycloak.service';
 
 const METHODES_PAIEMENT = ['carte', 'espèces', 'ticket_restaurant', 'virement'];
 
+// Libellés des codes de référence (migration 0004, constants.py) : la base ne
+// porte que les codes (« en_preparation », « paye »…), pas un texte à montrer.
+const LIBELLES: Record<string, string> = {
+  sur_place: 'Sur place', a_emporter: 'À emporter', livraison: 'Livraison',
+  en_attente: 'En attente', en_preparation: 'En préparation', prete: 'Prête',
+  servie: 'Servie', annulee: 'Annulée',
+  paye: 'Payé', 'payé': 'Payé', rembourse: 'Remboursé',
+  carte: 'Carte', 'espèces': 'Espèces', ticket_restaurant: 'Ticket restaurant',
+  virement: 'Virement', stripe: 'Carte en ligne (Stripe)',
+};
+
 @Component({
   selector: 'app-commandes',
   standalone: true,
@@ -40,6 +51,7 @@ export class CommandesComponent implements OnInit {
   createError = signal<string | null>(null);
 
   ligneForm = { plat: 0, quantite: 1 };
+  ligneError = signal<string | null>(null);
 
   paiementForm = { methode: 'espèces' };
   paiementError = signal<string | null>(null);
@@ -93,7 +105,9 @@ export class CommandesComponent implements OnInit {
   }
 
   create(): void {
-    const firstStatut = this.statuts()[0];
+    // Les statuts arrivent triés par nom (« annulee » en tête) : une commande
+    // nouvelle part « en attente », comme celles de la page publique.
+    const firstStatut = this.statuts().find(s => s.nom === 'en_attente') ?? this.statuts()[0];
     if (!firstStatut) {
       this.createError.set('Aucun statut disponible. Vérifiez la base de données.');
       return;
@@ -109,10 +123,7 @@ export class CommandesComponent implements OnInit {
         this.load();
         this.openDetail(c);
       },
-      error: err => {
-        const msg = err.error ? JSON.stringify(err.error) : `Erreur ${err.status}`;
-        this.createError.set(msg);
-      },
+      error: err => this.createError.set(this.message(err, 'La commande n\'a pas pu être créée.')),
     });
   }
 
@@ -124,6 +135,7 @@ export class CommandesComponent implements OnInit {
       },
     });
     this.ligneForm = { plat: 0, quantite: 1 };
+    this.ligneError.set(null);
     this.paiementError.set(null);
     // Facture (peut ne pas exister → 404 silencieux)
     this.facture.set(null);
@@ -139,24 +151,35 @@ export class CommandesComponent implements OnInit {
   addLigne(): void {
     const c = this.selectedCommande();
     if (!c?.id || !this.ligneForm.plat) return;
+    this.ligneError.set(null);
     this.api.addLigneCommande(c.id, {
       plat: +this.ligneForm.plat,
       quantite: this.ligneForm.quantite,
       prix_unitaire_snapshot: 0,
-    }).subscribe({ next: () => this.openDetail(c) });
+    }).subscribe({
+      next: () => this.openDetail(c),
+      error: err => this.ligneError.set(this.message(err, 'Le plat n\'a pas pu être ajouté.')),
+    });
   }
 
   deleteLigne(ligneId: number): void {
     const c = this.selectedCommande();
     if (!c?.id) return;
+    this.ligneError.set(null);
     this.api.deleteLigneCommande(c.id, ligneId).subscribe({
       next: () => this.openDetail(c),
+      error: err => this.ligneError.set(this.message(err, 'La ligne n\'a pas pu être retirée.')),
     });
   }
 
   updateStatut(c: Commande, statutId: number): void {
+    this.error.set(null);
     this.api.updateCommande(c.id!, { statut: statutId }).subscribe({
       next: () => { this.load(); if (this.selectedCommande()?.id === c.id) this.openDetail(c); },
+      error: err => {
+        this.error.set(this.message(err, `Le statut de la commande #${c.id} n'a pas été modifié.`));
+        this.load();
+      },
     });
   }
 
@@ -168,10 +191,7 @@ export class CommandesComponent implements OnInit {
     this.paiementError.set(null);
     this.api.confirmerPaiementSurPlace(c.id, this.paiementForm.methode).subscribe({
       next: () => this.openDetail(c),
-      error: err => {
-        const msg = err.error?.detail ?? (err.error ? JSON.stringify(err.error) : `Erreur ${err.status}`);
-        this.paiementError.set(msg);
-      },
+      error: err => this.paiementError.set(this.message(err, 'Le règlement n\'a pas pu être enregistré.')),
     });
   }
 
@@ -241,6 +261,24 @@ export class CommandesComponent implements OnInit {
       },
       error: err => this.factureError.set(`Erreur ${err.status}`),
     });
+  }
+
+  /** Message d'erreur lisible : le `detail` du backend, sinon une phrase fixe. */
+  private message(err: { status?: number; error?: { detail?: unknown } }, defaut: string): string {
+    const detail = err?.error?.detail;
+    if (typeof detail === 'string' && detail) return detail;
+    if (err?.status === 0) return `${defaut} Le serveur est injoignable : vérifiez la connexion.`;
+    return `${defaut} Réessayez.`;
+  }
+
+  libelle(code: string | null | undefined): string {
+    if (!code) return '—';
+    return LIBELLES[code] ?? code.replace(/_/g, ' ');
+  }
+
+  canalName(id: number): string {
+    const nom = this.canaux().find(c => c.id === id)?.nom;
+    return nom ? this.libelle(nom) : '—';
   }
 
   statutName(id: number): string {

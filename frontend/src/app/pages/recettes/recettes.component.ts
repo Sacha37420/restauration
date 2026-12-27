@@ -25,6 +25,7 @@ export class RecettesComponent implements OnInit {
   erreurIa = signal<unknown>(null);
   showModal = signal(false);
   showDetail = signal(false);
+  ligneError = signal<string | null>(null);
   editing = signal<Recette | null>(null);
   detail = signal<Recette | null>(null);
 
@@ -159,6 +160,7 @@ export class RecettesComponent implements OnInit {
       next: r => { this.detail.set(r); this.showDetail.set(true); },
     });
     this.ligneForm = { quantite: 1 };
+    this.ligneError.set(null);
   }
 
   save(): void {
@@ -172,8 +174,16 @@ export class RecettesComponent implements OnInit {
   addLigne(): void {
     const id = this.detail()?.id;
     if (!id || !this.ligneForm.ingredient || !this.ligneForm.quantite) return;
+    this.ligneError.set(null);
     this.api.addLigneRecette(id, this.ligneForm as LigneRecette).subscribe({
       next: () => this.openDetail(this.detail()!),
+      error: err => {
+        const e = err.error ?? {};
+        const champ = [...(e.ingredient ?? []), ...(e.quantite ?? [])];
+        this.ligneError.set(champ.length
+          ? champ.join(' ')
+          : "L'ingrédient n'a pas été ajouté. Réessayez.");
+      },
     });
   }
 

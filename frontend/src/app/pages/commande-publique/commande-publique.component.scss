@@ -168,8 +168,9 @@
 }
 
 .qty-btn {
-  width: 30px;
-  height: 30px;
+  /* Cible tactile Foyer : 44 × 44 px au moins (page ouverte au téléphone). */
+  width: 44px;
+  height: 44px;
   border: 2px solid var(--accent);
   border-radius: 50%;
   background: var(--card);
@@ -307,6 +308,8 @@
   cursor: pointer;
   font-size: 0.9rem;
   padding: 2px;
+  min-width: 44px;
+  min-height: 44px;
 
   &:hover { color: var(--danger); }
 }

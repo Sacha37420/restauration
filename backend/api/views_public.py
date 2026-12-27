@@ -17,6 +17,7 @@ from .models import (
     StatutPaiement, Paiement, ConfigurationStripe, TableRestaurant,
 )
 from .serializers import PlatSerializer, CommandeDetailSerializer, LigneCommandeCreateSerializer, PaiementSerializer
+from . import caisse
 from . import constants
 from . import storage_client
 
@@ -290,6 +291,10 @@ def public_stripe_checkout(request, commande_id):
 
     if Paiement.objects.filter(commande=commande, methode='stripe').exists():
         return Response({'detail': 'Un paiement Stripe est déjà en cours pour cette commande.'}, status=status.HTTP_400_BAD_REQUEST)
+    # Réglée sur place puis confirmée : le webhook ignorerait le paiement par carte
+    # (commande déjà payée), qui serait débité sans écriture de caisse.
+    if caisse.est_close(commande):
+        return Response({'detail': 'Cette commande est déjà réglée.'}, status=status.HTTP_400_BAD_REQUEST)
 
     config = ConfigurationStripe.get()
     if not config.stripe_secret_key:
