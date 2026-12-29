@@ -66,6 +66,10 @@ def _commande_du_jeton(request, commande_id, queryset=None):
     return commande
 
 
+# Types servis en ligne par la route publique des photos (jamais SVG : il porte du script).
+_TYPES_PHOTO = frozenset({'image/jpeg', 'image/png', 'image/gif', 'image/webp'})
+
+
 def _introuvable():
     return Response({'detail': 'Commande introuvable.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -114,12 +118,20 @@ def public_plat_photo(request, plat_id):
         # Route publique : jamais le détail de l'erreur (adresses internes, réponse de Keycloak).
         return Response({'detail': 'Photo momentanément indisponible.'}, status=status.HTTP_502_BAD_GATEWAY)
 
+    # Le type rendu par storage est celui déclaré à l'envoi (en-tête multipart, choisi
+    # par le navigateur du manager). Route publique, servie sous l'origine du lab : seuls
+    # des types d'image matricielle passent ; tout le reste (HTML, SVG…) part en
+    # octet-stream, en pièce jointe, sans interprétation possible par le navigateur.
+    content_type = (upstream.headers.get('Content-Type') or '').split(';', 1)[0].strip().lower()
+    en_ligne = content_type in _TYPES_PHOTO
     response = StreamingHttpResponse(
         upstream.iter_content(chunk_size=8192),
-        content_type=upstream.headers.get('Content-Type', 'application/octet-stream'),
+        content_type=content_type if en_ligne else 'application/octet-stream',
     )
     filename = plat.photo_path.rsplit('/', 1)[-1]
-    response['Content-Disposition'] = f'inline; filename="{filename}"'
+    filename = ''.join(c for c in filename if (c.isascii() and c.isalnum()) or c in '._-') or 'photo'
+    response['Content-Disposition'] = f'{"inline" if en_ligne else "attachment"}; filename="{filename}"'
+    response['X-Content-Type-Options'] = 'nosniff'
     return response
 
 
@@ -198,6 +210,10 @@ def public_add_ligne(request, commande_id):
     serializer = LigneCommandeCreateSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     plat = serializer.validated_data['plat']
+    # La carte publique ne montre que les plats actifs : un plat retiré ne se commande
+    # pas en changeant son id dans la requête.
+    if not plat.actif:
+        return Response({'plat': ["Ce plat n'est pas disponible."]}, status=status.HTTP_400_BAD_REQUEST)
     serializer.save(commande=commande, prix_unitaire_snapshot=plat.prix_unitaire)
     return Response(serializer.data, status=status.HTTP_201_CREATED)
 
