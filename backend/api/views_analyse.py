@@ -156,8 +156,10 @@ class DonneeMeteoHoraireViewSet(viewsets.ModelViewSet):
                 ville, mois, int(annee))
         except meteofrance.MeteoNonConfigure as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        except Exception as exc:
+        except meteofrance.MeteoErreur as exc:
             return Response({'detail': f'Échec Météo-France : {exc}'}, status=status.HTTP_502_BAD_GATEWAY)
+        except Exception:
+            return Response({'detail': 'Échec Météo-France.'}, status=status.HTTP_502_BAD_GATEWAY)
 
         with transaction.atomic():
             DonneeMeteoHoraire.objects.filter(
@@ -201,8 +203,11 @@ class DonneeMeteoHoraireViewSet(viewsets.ModelViewSet):
 
         try:
             lat, lon = meteofrance.geocoder(ville)
-        except Exception as exc:
+        except meteofrance.MeteoErreur as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            return Response({'detail': 'Ville introuvable ou service de géocodage injoignable.'},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         classees = meteofrance.stations_par_distance(lat, lon)[:20]
         return Response({
@@ -222,8 +227,11 @@ class DonneeMeteoHoraireViewSet(viewsets.ModelViewSet):
             total, echecs = meteofrance.synchroniser_stations()
         except meteofrance.MeteoNonConfigure as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-        except Exception as exc:
+        except meteofrance.MeteoErreur as exc:
             return Response({'detail': f'Échec : {exc}'}, status=status.HTTP_502_BAD_GATEWAY)
+        except Exception:
+            return Response({'detail': 'Échec de la synchronisation des stations.'},
+                            status=status.HTTP_502_BAD_GATEWAY)
 
         return Response({
             'detail': f'{StationMeteo.objects.count()} stations en catalogue.',
