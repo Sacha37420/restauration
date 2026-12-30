@@ -30,24 +30,26 @@ test('un client commande à sa table sans compte, le serveur encaisse, et le cli
   await expect(client.locator('.pub-total-label')).toContainText('29.90 €');
   // Ni carte en ligne (Stripe) ni email : seulement le règlement sur place.
   // Le bouton radio est masqué (`display: none`) : comme un client, on touche son libellé.
-  const especes = client.locator('.methode-option').filter({ hasText: 'espèces' });
-  await especes.click();
-  await expect(especes).toHaveClass(/selected/);
+  const ticket = client.locator('.methode-option').filter({ hasText: 'ticket_restaurant' });
+  await ticket.click();
+  await expect(ticket).toHaveClass(/selected/);
   await client.getByRole('button', { name: 'Valider le paiement sur place' }).click();
-  await expect(client.locator('.pub-card')).toContainText('29.90 € à régler sur place par espèces');
+  await expect(client.locator('.pub-card')).toContainText('29.90 € à régler sur place par ticket_restaurant');
 
   await ouvrir(page, 'commandes');
   const detail = await ouvrirCommande(page, id);
   await expect(detail).toContainText(`Table ${table.numero}`);
   await expect(detail.locator('.total-row')).toContainText('29.90 €');
   await expect(detail.locator('.paiement-info')).toContainText('En attente');
+  // Le mode choisi par le client est repris : le serveur n'a rien à corriger, et la caisse est juste.
+  await expect(detail.locator('[name="methodeConfirm"]')).toHaveValue(/ticket_restaurant/);
   await detail.getByRole('button', { name: /Confirmer le règlement sur place/ }).click();
   await expect(detail.locator('.paiement-info')).toContainText('Payé');
-  await expect(detail.locator('.paiement-info')).toContainText('29.90 € — Espèces');
+  await expect(detail.locator('.paiement-info')).toContainText('29.90 € — Ticket restaurant');
 
   // Relecture par le client, dans le même onglet : l'adresse de retour de l'app, sans aucun appel à Stripe.
   await ouvrir(client, `commander?paiement=succes&commande=${id}&table=${table.numero}`);
-  await expect(client.locator('.pub-card')).toContainText('29.90 € réglés par espèces');
+  await expect(client.locator('.pub-card')).toContainText('29.90 € réglés par ticket_restaurant');
 
   suiviClient.verifier();
   suivi.verifier();

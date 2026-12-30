@@ -130,6 +130,7 @@ export class CommandesComponent implements OnInit {
   openDetail(c: Commande): void {
     this.api.getCommande(c.id!).subscribe({
       next: full => {
+        this.proposerMethode(full);
         this.selectedCommande.set(full);
         this.showDetail.set(true);
       },
@@ -146,6 +147,15 @@ export class CommandesComponent implements OnInit {
       next: f => { this.facture.set(f); this.factureEmail = f.email_destinataire ?? ''; },
       error: () => { /* pas encore de facture */ },
     });
+  }
+
+  /** À l'ouverture d'une commande, ou quand son paiement change : propose le mode choisi par le client,
+   *  sinon les espèces. Une simple relecture (ligne ajoutée) garde le choix de l'employé. */
+  private proposerMethode(full: Commande): void {
+    const avant = this.showDetail() ? this.selectedCommande() : null;
+    if (avant?.id === full.id && avant?.paiement?.id === full.paiement?.id) return;
+    const choisie = full.paiement?.methode ?? '';
+    this.paiementForm.methode = METHODES_PAIEMENT.includes(choisie) ? choisie : 'espèces';
   }
 
   addLigne(): void {
