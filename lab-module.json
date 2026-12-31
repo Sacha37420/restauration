@@ -16,9 +16,9 @@
   "resources": { "build_ram_mb": 1500, "heavy_build": false },
   "settings": [
     { "key": "VAULT_ENCRYPTION_KEY",
-      "question": "Clé Fernet du coffre des secrets (Stripe, SMTP, Météo-France, portails fournisseurs) — à générer une fois, ne jamais la perdre ni la faire tourner sans rechiffrement",
+      "question": "Clé Fernet du coffre des secrets (Stripe, Météo-France, portails fournisseurs) — à générer une fois, ne jamais la perdre ni la faire tourner sans rechiffrement",
       "required": true, "secret": true },
-    { "key": "RESTO_NOM", "question": "Nom du restaurant (en-tête des factures)",
+    { "key": "RESTO_NOM", "question": "Nom du restaurant (en-tête des factures, expéditeur affiché des emails)",
       "required": false, "secret": false },
     { "key": "RESTO_ADRESSE", "question": "Adresse du restaurant (en-tête des factures)",
       "required": false, "secret": false },

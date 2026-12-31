@@ -291,7 +291,7 @@
       <!-- Facture -->
       <div class="paiement-section">
         <h4>Facture</h4>
-        @if (factureError()) { <div class="alert alert-danger">{{ factureError() }}</div> }
+        @if (factureError()) { <div class="alert alert-danger">{{ factureError() }} <app-lien-email [corps]="factureEchec()" /></div> }
         @if (factureMessage()) { <div class="alert alert-success">{{ factureMessage() }}</div> }
         @if (facture(); as f) {
           <div class="paiement-info">

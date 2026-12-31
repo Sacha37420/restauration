@@ -103,6 +103,14 @@
 
 .loading { color: var(--text-mute); }
 
+.email-explication {
+  margin: 0 0 1rem;
+  color: var(--text-mute);
+  font-size: 0.9rem;
+}
+
+.test-dest { min-height: 44px; }
+
 .test-block {
   margin-top: 1.5rem;
   padding-top: 1.25rem;

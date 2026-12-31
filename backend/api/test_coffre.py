@@ -16,10 +16,11 @@ from .authentication import KeycloakUser
 from .models import ConfigurationMeteo, ConfigurationStripe, Fournisseur
 
 # ConfigurationMistral (dans la liste de 0025) n'existe plus depuis 0030 (chantier
-# « modal-ia ») : le rechiffrement se rejoue ici sur les modèles actuels seulement.
+# « modal-ia »), ni ConfigurationEmail depuis 0033 (comptes d'envoi dans oauth-hub) : le
+# rechiffrement se rejoue ici sur les modèles actuels seulement.
 MIGRATION_CHAMPS = [
     c for c in __import__('api.migrations.0025_rechiffrer_coffre', fromlist=['CHAMPS']).CHAMPS
-    if c[1] != 'ConfigurationMistral'
+    if c[1] not in ('ConfigurationMistral', 'ConfigurationEmail')
 ]
 
 

@@ -1,4 +1,6 @@
 import os
+from email.utils import quote
+
 from decouple import config
 
 SECRET_KEY = config('SECRET_KEY', default='django-insecure-restauration-change-in-production')
@@ -104,20 +106,6 @@ else:
 # (ex. https://<domaine>/restauration), l'URL sans slash final ne résout pas le
 # routage de l'app. On garantit un slash unique quelle que soit la source ci-dessus.
 INVITATION_URL = INVITATION_URL.rstrip('/') + '/'
-
-# --- Email (envoi des factures) ---
-# En DEBUG, sortie console par défaut : fonctionne sans serveur SMTP réel.
-EMAIL_BACKEND = config(
-    'EMAIL_BACKEND',
-    default='django.core.mail.backends.console.EmailBackend' if DEBUG
-    else 'django.core.mail.backends.smtp.EmailBackend',
-)
-EMAIL_HOST = config('EMAIL_HOST', default='')
-EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
-EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
-EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
-EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='no-reply@restauration.local')
 
 # --- Identité du restaurant (en-tête de facture) + TVA ---
 RESTO_NOM = config('RESTO_NOM', default='Mon Restaurant')
@@ -238,3 +226,13 @@ LAB_AI_SERVICE_CLIENT_SECRET = config('LAB_AI_SERVICE_CLIENT_SECRET', default=co
 LAB_AI_KEYCLOAK_TOKEN_URL = config('LAB_AI_KEYCLOAK_TOKEN_URL', default='http://keycloak:8080/realms/ssolab/protocol/openid-connect/token')
 LAB_AI_WAIT_S = config('LAB_AI_WAIT_S', default=55, cast=int)
 LAB_AI_TIMEOUT_S = config('LAB_AI_TIMEOUT_S', default=55, cast=int)
+
+# ── Emails (factures, invitations), par oauth-hub — api/lab_mail.py ───────────
+# Aucun compte d'envoi ici : chacun règle le sien dans oauth-hub, « Mon email ».
+# LAB_MAIL_MODE=journal (posé par le lab sur une adresse d'essai) : rien ne part.
+EMAIL_BACKEND = ('api.lab_mail.LabMailBackend'
+                 if LAB_AI_SERVICE_CLIENT_ID and config('LAB_MAIL_MODE', default='') != 'journal'
+                 else 'django.core.mail.backends.console.EmailBackend')
+# Seul le nom affiché sert. Entre guillemets (virgule, point…) mais accents laissés tels quels :
+# `formataddr` les encoderait (« =?utf-8?… ») et le destinataire lirait ce code.
+DEFAULT_FROM_EMAIL = f'"{quote(RESTO_NOM or "Restauration")}" <ne-pas-repondre@localhost>'
