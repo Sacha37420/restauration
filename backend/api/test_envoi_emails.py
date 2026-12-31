@@ -252,6 +252,6 @@ class ReglagesTest(SimpleTestCase):
 
 
 class AncienneTableTest(TestCase):
-    def test_modele_retire_table_gardee(self):
+    def test_modele_et_table_retires(self):
         self.assertNotIn('configurationemail', apps.all_models['api'])
-        self.assertIn('configuration_email', connection.introspection.table_names())
+        self.assertNotIn('configuration_email', connection.introspection.table_names())

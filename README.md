@@ -121,8 +121,8 @@ email à **oauth-hub**, où chacun règle son compte (« Mon email », `/oauth-h
   si oauth-hub tarde trop : l'email est peut-être parti) et l'écran affiche le lien de réglage.
 - L'app doit être autorisée une fois dans oauth-hub par un administrateur. Essai en ligne de commande :
   `python manage.py test_email <adresse>`. `LAB_MAIL_MODE=journal` écrit les emails dans le journal.
-- La table `configuration_email` (ancien réglage SMTP) reste en base mais plus rien ne la lit
-  (migration `0033`).
+- L'ancien réglage SMTP a disparu : modèle retiré par la migration `0033`, table `configuration_email`
+  supprimée par la `0034`.
 
 ## IA et robot fournisseur
 

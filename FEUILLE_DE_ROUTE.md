@@ -279,7 +279,7 @@ qu'après le déploiement d'oauth-hub (A2).
   commande publique : sans personne. Un échec rend `LabMailError.as_dict()` (lien de réglage) et n'annule rien
 - [x] `ConfigurationEmail`, sa route et son écran retirés ; migration `0033` : la table `configuration_email` reste en base
 - [x] Paramétrage : explication, lien vers oauth-hub et essai d'envoi ; lien de réglage aussi sur Commandes et Utilisateurs
-- [ ] Ⓟ Décider du sort de la table `configuration_email` (elle contient un mot de passe chiffré)
+- [x] Table `configuration_email` supprimée (décision du propriétaire, 2026-12-31) : migration `0034`
 **Tests à passer avant de clore le lot :**
 - [x] `api/test_envoi_emails.py` ; suite entière verte ; `makemigrations --check` ; `ng build` vert
 **Vérifié le :** 2026-12-31 — non déployé. `bash chantiers/tests/essai.sh restauration` (code du clone) : 347 tests OK ;
