@@ -7,6 +7,7 @@ admin Keycloak via le service account (cf. keycloak_admin) : création d'un comp
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from django.conf import settings
@@ -16,11 +17,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import keycloak_admin as kc
+from . import lab_mail
 from .constants import ROLES_RESTAURATION
 from .emails import envoyer_email
 from .invitations import generer_mot_de_passe, sujet_et_corps
 from .keycloak_admin import KeycloakAdminError
 from .permissions import IsManager
+
+logger = logging.getLogger(__name__)
 
 
 def _valider_roles(roles) -> tuple[list[str] | None, str | None]:
@@ -38,21 +42,29 @@ def _username_depuis_email(email: str) -> str:
     return base or 'user'
 
 
-def _envoyer_invitation(user_id: str, email: str, prenom: str,
-                        roles: list[str]) -> tuple[bool, str | None]:
+def _envoyer_invitation(request, user_id: str, email: str, prenom: str,
+                        roles: list[str]) -> tuple[dict | None, int]:
     """Régénère un mot de passe provisoire, le pose sur ``user_id``, et envoie l'invitation.
 
-    Renvoie (succès_email, message_erreur). Le compte doit déjà exister ; l'appelant a
-    déjà vérifié qu'il relève de l'app (création, ou présence dans list_app_users()).
+    L'email part avec le compte d'envoi de la personne connectée. Renvoie (None, 200), ou le
+    corps d'erreur à rendre et son code HTTP : le compte, lui, est prêt. Le compte doit déjà
+    exister ; l'appelant a déjà vérifié qu'il relève de l'app (création, ou présence dans
+    list_app_users()).
     """
     mot_de_passe = generer_mot_de_passe()
     kc.set_temporary_password(user_id, mot_de_passe)
     sujet, corps = sujet_et_corps(roles, prenom, settings.INVITATION_URL, mot_de_passe)
     try:
-        envoyer_email(subject=sujet, body=corps, to=[email])
-    except Exception as exc:  # SMTP indisponible / mal configuré
-        return False, f"Compte prêt mais l'email n'a pas pu être envoyé : {exc}"
-    return True, None
+        with lab_mail.au_nom_de(request):
+            envoyer_email(subject=sujet, body=corps, to=[email])
+    except lab_mail.LabMailError as exc:
+        return {**exc.as_dict(), 'detail': f'Le compte est prêt. {exc}'}, exc.status_code
+    except Exception as exc:
+        # Le type seulement : le message contient le mot de passe provisoire.
+        logger.error("Envoi d'une invitation échoué (%s)", type(exc).__name__)
+        return ({'detail': "Le compte est prêt, mais l'email n'a pas pu être envoyé."},
+                status.HTTP_502_BAD_GATEWAY)
+    return None, status.HTTP_200_OK
 
 
 def _membre_de_l_app(user_id: str) -> dict | None:
@@ -124,15 +136,14 @@ class UtilisateursView(APIView):
             return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
         try:
-            email_ok, msg = _envoyer_invitation(user_id, email, prenom, roles)
+            echec, _ = _envoyer_invitation(request, user_id, email, prenom, roles)
         except KeycloakAdminError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
         corps = {
             'id': user_id, 'email': email, 'prenom': prenom, 'nom': nom,
-            'roles': roles, 'enabled': True, 'invitation_envoyee': email_ok,
+            'roles': roles, 'enabled': True, 'invitation_envoyee': echec is None,
+            **(echec or {}),
         }
-        if not email_ok:
-            corps['detail'] = msg
         return Response(corps, status=status.HTTP_201_CREATED)
 
 
@@ -168,12 +179,12 @@ class UtilisateurInvitationView(APIView):
             return Response({'detail': "Cet utilisateur n'a pas d'email."},
                             status=status.HTTP_400_BAD_REQUEST)
         try:
-            email_ok, msg = _envoyer_invitation(
-                user_id, email, entry.get('prenom', ''), entry.get('roles', []))
+            echec, code = _envoyer_invitation(
+                request, user_id, email, entry.get('prenom', ''), entry.get('roles', []))
         except KeycloakAdminError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
-        if not email_ok:
-            return Response({'detail': msg}, status=status.HTTP_502_BAD_GATEWAY)
+        if echec:
+            return Response(echec, status=code)
         return Response({'detail': f'Invitation renvoyée à {email}.'})
 
 

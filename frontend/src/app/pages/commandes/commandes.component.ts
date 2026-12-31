@@ -5,6 +5,7 @@ import {
   ApiService, Commande, Plat, CanalCommande, StatutCommande, Facture,
 } from '../../core/api.service';
 import { KeycloakService } from '../../core/keycloak.service';
+import { LienEmailComponent } from '../../shared/lien-email.component';
 
 const METHODES_PAIEMENT = ['carte', 'espèces', 'ticket_restaurant', 'virement'];
 
@@ -22,7 +23,7 @@ const LIBELLES: Record<string, string> = {
 @Component({
   selector: 'app-commandes',
   standalone: true,
-  imports: [FormsModule, DatePipe, DecimalPipe],
+  imports: [FormsModule, DatePipe, DecimalPipe, LienEmailComponent],
   templateUrl: './commandes.component.html',
   styleUrl: './commandes.component.scss',
 })
@@ -66,6 +67,7 @@ export class CommandesComponent implements OnInit {
   factureEmail = '';
   factureLoading = signal(false);
   factureError = signal<string | null>(null);
+  factureEchec = signal<unknown>(null);
   factureMessage = signal<string | null>(null);
 
   ngOnInit(): void {
@@ -141,6 +143,7 @@ export class CommandesComponent implements OnInit {
     // Facture (peut ne pas exister → 404 silencieux)
     this.facture.set(null);
     this.factureError.set(null);
+    this.factureEchec.set(null);
     this.factureMessage.set(null);
     this.factureEmail = '';
     this.api.getFacture(c.id!).subscribe({
@@ -231,6 +234,7 @@ export class CommandesComponent implements OnInit {
     if (!c?.id) return;
     this.factureLoading.set(true);
     this.factureError.set(null);
+    this.factureEchec.set(null);
     this.factureMessage.set(null);
     this.api.genererFacture(c.id).subscribe({
       next: f => { this.facture.set(f); this.factureLoading.set(false); },
@@ -246,6 +250,7 @@ export class CommandesComponent implements OnInit {
     if (!c?.id || !this.factureEmail) return;
     this.factureLoading.set(true);
     this.factureError.set(null);
+    this.factureEchec.set(null);
     this.factureMessage.set(null);
     this.api.genererFacture(c.id, this.factureEmail).subscribe({
       next: f => {
@@ -255,6 +260,7 @@ export class CommandesComponent implements OnInit {
       },
       error: err => {
         this.factureError.set(err.error?.detail ?? `Erreur ${err.status}`);
+        this.factureEchec.set(err.error);
         this.factureLoading.set(false);
       },
     });

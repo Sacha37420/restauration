@@ -187,6 +187,7 @@ couleurs du bouton Stripe, le README et la règle du chemin à portes (hors chan
 *Annotation du 2026-12-12 (modal-ia) :* la clé Mistral ne fait plus partie du coffre — remplacée par l'IA du lab
 (Modal, par oauth-hub), effacée par la migration `0029_purger_cle_ia` et sa table retirée par `0030_lab_ai` (lot 9).
 Le coffre garde les secrets non-IA (Stripe, SMTP, Météo, portails fournisseurs).
+*Annotation du 2026-12-31 (smtp-apps) :* l'app n'a plus de compte SMTP, réglé dans oauth-hub (lot 11).
 **Constat [C] :** `EncryptedTextField` dérivait sa clé Fernet de `SECRET_KEY` et rendait **le texte chiffré** quand le
 déchiffrement échouait : faire tourner `SECRET_KEY` détruisait en silence les secrets, une fuite de `SECRET_KEY` les livrait.
 **Tâches :**
@@ -267,6 +268,23 @@ crédit épuisé), avant l'échec, avec le bon lien vers oauth-hub — sans libe
 **Vérifié le :** 2026-12-12 — non déployé. `bash chantiers/tests/essai.sh restauration` (code du clone) : 290 tests OK ;
 `makemigrations --check` : aucun changement ; `ng build` OK ; `lab-ai.spec.ts` sous Node : 9/9. `title` ne doit partir
 qu'après le déploiement d'oauth-hub (A2).
+
+## Lot 11 — Emails par oauth-hub (chantier « smtp-apps »)   ·   statut : livré
+**Objectif :** plus aucun compte SMTP ni mot de passe d'envoi dans l'app : chacun règle le sien dans oauth-hub
+(« Mon email ») ; à défaut, celui du propriétaire de l'app, puis le compte du lab.
+**Tâches :**
+- [x] `backend/api/lab_mail.py` et `api/test_lab_mail.py` (copies identiques du gabarit) ; réglages `EMAIL_*` retirés,
+  nom affiché = `RESTO_NOM`
+- [x] Invitation, facture envoyée depuis Commandes, email d'essai : compte de la personne connectée ; facture d'une
+  commande publique : sans personne. Un échec rend `LabMailError.as_dict()` (lien de réglage) et n'annule rien
+- [x] `ConfigurationEmail`, sa route et son écran retirés ; migration `0033` : la table `configuration_email` reste en base
+- [x] Paramétrage : explication, lien vers oauth-hub et essai d'envoi ; lien de réglage aussi sur Commandes et Utilisateurs
+- [ ] Ⓟ Décider du sort de la table `configuration_email` (elle contient un mot de passe chiffré)
+**Tests à passer avant de clore le lot :**
+- [x] `api/test_envoi_emails.py` ; suite entière verte ; `makemigrations --check` ; `ng build` vert
+**Vérifié le :** 2026-12-31 — non déployé. `bash chantiers/tests/essai.sh restauration` (code du clone) : 347 tests OK ;
+`makemigrations --check` : aucun changement ; `ng build` OK. Reste à éprouver en service : un envoi réel par oauth-hub (app à y
+autoriser) et les écrans en navigateur.
 
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant

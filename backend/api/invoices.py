@@ -56,7 +56,7 @@ def get_or_create_facture(commande):
 
 
 def envoyer_facture(facture, destinataire):
-    """Génère le PDF et l'envoie ; lève en cas d'échec SMTP."""
+    """Génère le PDF et l'envoie ; lève en cas d'échec d'envoi (`lab_mail.LabMailError`)."""
     pdf = generer_pdf_facture(facture)
     envoyer_facture_email(facture, pdf, destinataire)
     facture.email_destinataire = destinataire
@@ -66,7 +66,7 @@ def envoyer_facture(facture, destinataire):
 
 def envoyer_facture_auto(commande, destinataire):
     """Envoi automatique « best effort » depuis le flux public : ne lève jamais
-    (un SMTP en panne ne doit pas faire échouer le paiement)."""
+    (un envoi en échec ne doit pas faire échouer le paiement)."""
     if not destinataire:
         return
     try:

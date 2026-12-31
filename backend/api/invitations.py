@@ -31,7 +31,7 @@ _INTRO_MANAGER = (
     "  • Planning : organisation des plages de travail du personnel.\n"
     "  • Analyse économique : événements, météo, ventes et régressions pour "
     "comprendre ce qui influence la fréquentation.\n"
-    "  • Paramétrage : email/SMTP, Stripe, agents IA, et gestion des utilisateurs "
+    "  • Paramétrage : essai d'envoi des emails, Stripe, agents IA, et gestion des utilisateurs "
     "(c'est ici que vous pourrez inviter cuisiniers et serveurs)."
 )
 

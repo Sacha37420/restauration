@@ -2,13 +2,14 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService, Utilisateur } from '../../core/api.service';
+import { LienEmailComponent } from '../../shared/lien-email.component';
 
 const ROLES = ['manager', 'cuisinier', 'serveur'];
 
 @Component({
   selector: 'app-utilisateurs',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, LienEmailComponent],
   templateUrl: './utilisateurs.component.html',
   styleUrl: './utilisateurs.component.scss',
 })
@@ -20,6 +21,8 @@ export class UtilisateursComponent implements OnInit {
   loading = signal(true);
   error = signal<string | null>(null);
   message = signal<string | null>(null);
+  /** Corps d'un échec d'envoi (lien de réglage), affiché avec le message ou l'erreur. */
+  echecEmail = signal<unknown>(null);
 
   showModal = signal(false);
   editing = signal<Utilisateur | null>(null);
@@ -71,9 +74,12 @@ export class UtilisateursComponent implements OnInit {
       });
     } else {
       this.api.createUtilisateur(this.form).subscribe({
-        next: created => this.afterSave(created.invitation_envoyee
-          ? `Utilisateur créé — invitation envoyée à ${created.email}.`
-          : `Utilisateur créé, mais l'email n'a pas pu être envoyé. Utilisez « Renvoyer l'invitation ».`),
+        next: created => {
+          this.afterSave(created.invitation_envoyee
+            ? `Utilisateur créé — invitation envoyée à ${created.email}.`
+            : `${created.detail ?? 'Utilisateur créé.'} Au besoin, utilisez « Renvoyer l'invitation ».`);
+          this.echecEmail.set(created);
+        },
         error: err => { this.saving.set(false); this.modalError.set(this.msg(err)); },
       });
     }
@@ -81,16 +87,18 @@ export class UtilisateursComponent implements OnInit {
 
   resend(u: Utilisateur): void {
     this.error.set(null);
+    this.message.set(null);
+    this.echecEmail.set(null);
     this.api.inviterUtilisateur(u.id!).subscribe({
       next: r => this.message.set(r.detail),
-      error: err => this.error.set(this.msg(err)),
+      error: err => { this.error.set(this.msg(err)); this.echecEmail.set(err?.error); },
     });
   }
 
   toggleEtat(u: Utilisateur): void {
     this.api.setEtatUtilisateur(u.id!, !(u.enabled !== false)).subscribe({
       next: () => this.load(),
-      error: err => this.error.set(this.msg(err)),
+      error: err => { this.error.set(this.msg(err)); this.echecEmail.set(null); },
     });
   }
 
@@ -100,6 +108,8 @@ export class UtilisateursComponent implements OnInit {
     this.saving.set(false);
     this.showModal.set(false);
     this.message.set(message);
+    this.error.set(null);
+    this.echecEmail.set(null);
     this.load();
   }
 

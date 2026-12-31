@@ -32,7 +32,7 @@ L'accès est réservé aux membres des groupes Keycloak `manager`, `cuisinier` e
 | Paiements | lecture | lecture | lecture |
 | Encaissement sur place (`confirmer_paiement`) | oui | — | oui |
 | Annulation d'un encaissement, journal de caisse | oui | — | — |
-| Analyses, paramétrage (Stripe, SMTP, prompts de l’IA du lab, Météo-France), utilisateurs | tout | — | — |
+| Analyses, paramétrage (Stripe, essai d’envoi des emails, prompts de l’IA du lab, Météo-France), utilisateurs | tout | — | — |
 
 ## Commande publique
 
@@ -94,7 +94,7 @@ Page **Utilisateurs** (manager seulement). Le backend agit sur Keycloak avec le 
 `restauration-admin` (rôles listés dans `.keycloak-service-account-roles`).
 
 - Un manager crée un compte (email, nom, rôles parmi `manager`, `cuisinier`, `serveur`) : un mot de
-  passe provisoire est posé et l'invitation part par email (SMTP du paramétrage). Si l'envoi
+  passe provisoire est posé et l'invitation part par email (voir « Emails »). Si l'envoi
   échoue, le compte est créé et l'erreur est affichée.
 - Il peut changer les rôles, réinviter (nouveau mot de passe provisoire) ou désactiver un compte,
   **seulement** si ce compte est membre d'un groupe de l'app ; tout autre compte du realm répond 404.
@@ -107,6 +107,22 @@ Page **Utilisateurs** (manager seulement). Le backend agit sur Keycloak avec le 
 c'est un pouvoir d'administration sur le realm. Cette app appartient au superutilisateur du lab, et
 la règle ne s'applique qu'à un autre propriétaire. **Une copie de cette app par un autre
 développeur doit retirer ce fichier**, et la page **Utilisateurs** ne fonctionnera pas chez lui.
+
+## Emails
+
+L'app n'a aucun compte d'envoi : `backend/api/lab_mail.py` (copie identique du gabarit) remet chaque
+email à **oauth-hub**, où chacun règle son compte (« Mon email », `/oauth-hub/email`).
+
+- Action d'une personne connectée (invitation, facture envoyée depuis **Commandes**, email d'essai de
+  **Paramétrage**) : son compte ; à défaut celui du propriétaire de l'app, puis le compte du lab.
+- Facture d'une commande publique : personne n'est connecté, donc le compte du propriétaire, puis
+  celui du lab. Un échec n'empêche ni la commande ni le paiement.
+- En échec, l'API rend `{"code": "mail_error", "detail", "manage_url"?, "manage_label"?}` (502, ou 504
+  si oauth-hub tarde trop : l'email est peut-être parti) et l'écran affiche le lien de réglage.
+- L'app doit être autorisée une fois dans oauth-hub par un administrateur. Essai en ligne de commande :
+  `python manage.py test_email <adresse>`. `LAB_MAIL_MODE=journal` écrit les emails dans le journal.
+- La table `configuration_email` (ancien réglage SMTP) reste en base mais plus rien ne la lit
+  (migration `0033`).
 
 ## IA et robot fournisseur
 
@@ -146,7 +162,7 @@ Variables propres à l'app, posées par `env_set` (jamais dans le dépôt) et d�
 | Variable | Rôle |
 |---|---|
 | `VAULT_ENCRYPTION_KEY` | clé Fernet du coffre des secrets ; **obligatoire**, le backend ne démarre pas sans |
-| `RESTO_NOM`, `RESTO_ADRESSE`, `RESTO_SIRET`, `RESTO_TVA_INTRA` | en-tête des factures |
+| `RESTO_NOM`, `RESTO_ADRESSE`, `RESTO_SIRET`, `RESTO_TVA_INTRA` | en-tête des factures ; `RESTO_NOM` est aussi l'expéditeur affiché des emails |
 | `FACTURE_TVA_TAUX` | taux de TVA des factures, en % (défaut 10) |
 
 Les variables `DB_*`, `KEYCLOAK_*`, `SECRET_KEY`, `DOMAIN`, `LAB_*` sont gérées par le lab.

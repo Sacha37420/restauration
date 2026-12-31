@@ -5,10 +5,10 @@
   </div>
 
   @if (message()) {
-    <div class="alert alert-success">{{ message() }}</div>
+    <div class="alert alert-success">{{ message() }} <app-lien-email [corps]="echecEmail()" /></div>
   }
   @if (error()) {
-    <div class="alert alert-danger">{{ error() }}</div>
+    <div class="alert alert-danger">{{ error() }} <app-lien-email [corps]="echecEmail()" /></div>
   }
 
   @if (loading()) {

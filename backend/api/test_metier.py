@@ -329,7 +329,7 @@ class StripeSurCommandeDejaRegleeTest(_Base):
 
 
 class MessagesSansDetailTechniqueTest(_Base):
-    """Les réponses ne recopient pas le texte d'une exception (serveur SMTP, Stripe…)."""
+    """Les réponses ne recopient pas le texte d'une exception (serveur d'envoi, Stripe…)."""
 
     def test_envoi_de_facture_en_echec_message_fixe(self):
         from unittest import mock

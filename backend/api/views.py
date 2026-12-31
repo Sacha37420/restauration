@@ -42,6 +42,7 @@ from . import constants
 from . import nomenclature as nomenclature_module
 from . import storage_client
 from . import caisse
+from . import lab_mail
 
 
 logger = logging.getLogger(__name__)
@@ -856,14 +857,16 @@ class CommandeViewSet(viewsets.ModelViewSet):
         email = (request.data.get('email') or '').strip()
         if email:
             try:
-                invoices.envoyer_facture(facture, email)
-            except Exception:  # SMTP indisponible / mal configuré
-                # Le texte d'une erreur SMTP peut porter l'adresse du serveur ou sa
-                # réponse : il va au journal, la personne reçoit une phrase fixe.
+                with lab_mail.au_nom_de(request):
+                    invoices.envoyer_facture(facture, email)
+            except lab_mail.LabMailError as exc:
+                return Response(exc.as_dict(), status=exc.status_code)
+            except Exception:
+                # Le texte d'une erreur inattendue va au journal, la personne reçoit une
+                # phrase fixe.
                 logger.exception("Envoi de la facture %s par email échoué", facture.numero)
                 return Response(
-                    {'detail': "L'email n'a pas pu être envoyé. Vérifiez l'adresse et le "
-                               "paramétrage SMTP (Paramétrage → Envoi des emails), puis réessayez."},
+                    {'detail': "L'email n'a pas pu être envoyé. Vérifiez l'adresse, puis réessayez."},
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 

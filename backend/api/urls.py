@@ -12,7 +12,7 @@ from .views import (
     EcritureCaisseViewSet,
 )
 from .views_stripe import ConfigurationStripeView, CreerSessionCheckoutView, WebhookStripeView
-from .views_email import ConfigurationEmailView, TestEmailView
+from .views_email import TestEmailView
 from .views_users import (
     UtilisateursView, UtilisateurRolesView, UtilisateurInvitationView, UtilisateurEtatView,
 )
@@ -60,7 +60,6 @@ urlpatterns = [
     path('stripe/configuration/', ConfigurationStripeView.as_view(), name='stripe-configuration'),
     path('stripe/checkout/', CreerSessionCheckoutView.as_view(), name='stripe-checkout'),
     path('stripe/webhook/', WebhookStripeView.as_view(), name='stripe-webhook'),
-    path('email/configuration/', ConfigurationEmailView.as_view(), name='email-configuration'),
     path('email/test/', TestEmailView.as_view(), name='email-test'),
     path('utilisateurs/', UtilisateursView.as_view(), name='utilisateurs'),
     path('utilisateurs/<str:user_id>/roles/', UtilisateurRolesView.as_view(), name='utilisateur-roles'),
