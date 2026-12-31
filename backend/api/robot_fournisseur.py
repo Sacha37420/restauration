@@ -29,7 +29,8 @@ from django.utils import timezone
 from .models import (
     ArticleFournisseur, PrixArticle, SelecteursCatalogue, SynchroCatalogue, Unite,
 )
-from .nomenclature import nomenclature, resoudre_ou_creer, unite_par_defaut
+from .contenu import contenu, mesurable
+from .nomenclature import cle_comparaison, nomenclature, resoudre_ou_creer, unite_par_defaut
 from .robot_dom import elaguer
 from . import egress, lab_ai
 from .robot_mistral import (
@@ -45,7 +46,12 @@ MAX_ETAPES_NAVIGATION = 6
 # auxquelles peuvent s'ajouter cookies et modales.
 MAX_OBSTACLES = 8
 MAX_PAGES_PRODUITS = 50
-TAILLE_LOT_RAPPROCHEMENT = 25   # articles par appel Mistral : 30 produits = 2 appels, pas 30
+# Articles par appel à l'IA. 25 dépassait le délai d'un appel (LAB_AI_TIMEOUT_S, 55 s) ; 8 tient.
+TAILLE_LOT_RAPPROCHEMENT = 8
+# Le modèle s'endort après 2 min sans appel et met plusieurs minutes à redémarrer, plus que
+# l'attente d'un seul appel (LAB_AI_WAIT_S). Le robot n'a pas de requête à tenir : il patiente.
+ATTENTE_MODELE_S = 600
+PAUSE_MODELE_S = 10
 DELAI_ENTRE_PAGES = 1.0        # politesse : on n'inonde pas le serveur du fournisseur
 TIMEOUT_MS = 20_000
 CLIC_TIMEOUT_MS = 8_000    # un clic intercepté doit échouer vite, pour laisser sa chance au clic forcé
@@ -209,13 +215,29 @@ def _qui(synchro):
     return {'on_behalf_of': synchro.owner_sub}
 
 
-def _appeler_mistral(db, synchro, fonction, page, contexte=''):
-    html = elaguer(page.content())
+def _appeler_ia(db, synchro, fonction, *args):
+    """Appelle l'IA au nom de la personne qui a lancé la synchronisation, en laissant au
+    modèle le temps de démarrer. Toute autre erreur remonte aussitôt."""
     qui = _qui(synchro)
     synchro.appels_mistral += 1
-    # L'appel part par la passerelle (il relit le prompt en base) ; l'IA du lab est payée
-    # par la personne qui a lancé la synchronisation.
-    resultat = _normaliser_analyse(db(fonction, page.url, html, contexte, **qui))
+    fin = time.monotonic() + ATTENTE_MODELE_S
+    prevenu = False
+    while True:
+        try:
+            # Par la passerelle : l'appel relit le prompt en base.
+            return db(fonction, *args, **qui)
+        except lab_ai.LabAIError as exc:
+            if exc.code != 'warming' or time.monotonic() >= fin:
+                raise
+        if not prevenu:
+            db(synchro.tracer, '  ↳ Le modèle démarre : le robot patiente (quelques minutes).')
+            prevenu = True
+        time.sleep(PAUSE_MODELE_S)
+
+
+def _appeler_mistral(db, synchro, fonction, page, contexte=''):
+    html = elaguer(page.content())
+    resultat = _normaliser_analyse(_appeler_ia(db, synchro, fonction, page.url, html, contexte))
     raison = (resultat.get('raison') or '')[:160]
     db(synchro.tracer, f'  ↳ Mistral : {resultat.get("etat", "ok")} — {raison}')
     return resultat
@@ -451,20 +473,23 @@ def _enregistrer(fournisseur, donnees, unite, synchro):
         'conditionnement': conditionnement,
         'ean': ean,
         'url': url,
-        'unite': unite,
         'disponible': True,
         'source': 'robot',
         'synchronise_le': timezone.now(),
     }
 
+    # L'unité ne se pose qu'à la création : ensuite elle est celle de l'ingrédient rattaché, et
+    # la remettre à « pièce » à chaque synchronisation ferait lire « 75 cL » comme 75 pièces.
+    a_la_creation = {**commun, 'unite': unite}
+
     if reference:
         # La référence fournisseur est l'identité la plus fiable (cf. contrainte d'unicité).
         article, cree = ArticleFournisseur.objects.get_or_create(
-            fournisseur=fournisseur, reference=reference, defaults=commun)
+            fournisseur=fournisseur, reference=reference, defaults=a_la_creation)
     else:
         article, cree = ArticleFournisseur.objects.get_or_create(
             fournisseur=fournisseur, libelle=libelle, marque=marque,
-            conditionnement=conditionnement, defaults=commun)
+            conditionnement=conditionnement, defaults=a_la_creation)
 
     if not cree:
         for champ, valeur in commun.items():
@@ -590,6 +615,37 @@ def _quantite_prouvee(article, ligne, synchro):
     return valeur if valeur > 0 else None
 
 
+def _quantite(article, ligne, unite, synchro):
+    """Contenu d'un conditionnement dans l'unité de l'ingrédient, ou None. Masse et volume se
+    calculent depuis le texte, jamais d'après l'IA ; elle ne compte que les pièces."""
+    if mesurable(unite.nom):
+        return contenu(article.libelle, article.conditionnement, unite.nom)
+    return _quantite_prouvee(article, ligne, synchro)
+
+
+_COULEURS = {'rouge': 'rouge', 'blanc': 'blanc', 'blanche': 'blanc', 'rose': 'rose'}
+
+
+def _couleurs(texte):
+    return {_COULEURS[m] for m in re.findall(r'[a-z]+', cle_comparaison(texte)) if m in _COULEURS}
+
+
+# Ce qui n'est pas un vin tranquille, sans que le libellé dise une couleur.
+_RE_AUTRE_VIN = re.compile(
+    r'\b(champagne|cremant|prosecco|cava|effervescent|mousseux|petillant|base de vin)\b')
+
+
+def _contredit(article, ingredient):
+    """L'IA choisit l'ingrédient le plus proche, même faux et malgré la consigne : un vin blanc
+    ou un champagne finissait en « Vin rouge ». Ce qui est écrit sur le produit l'emporte."""
+    voulues, lues = _couleurs(ingredient), _couleurs(article.libelle)
+    if voulues and lues and not voulues & lues:
+        return True
+    nom = cle_comparaison(ingredient)
+    return bool(re.search(r'\bvin\b', nom) and not _RE_AUTRE_VIN.search(nom)
+                and _RE_AUTRE_VIN.search(cle_comparaison(article.libelle)))
+
+
 def _appliquer_rattachements(lot, reponse, synchro):
     par_id = {article.id: article for article in lot}
 
@@ -602,6 +658,12 @@ def _appliquer_rattachements(lot, reponse, synchro):
             synchro.articles_ignores += 1
             continue
 
+        nom = ligne.get('ingredient') or ligne.get('nouvel_ingredient') or ''
+        if _contredit(article, nom):
+            synchro.tracer(f'  ⚠ « {article.libelle[:40]} » laissé sans ingrédient : '
+                           f'ce n’est pas « {nom[:40]} ».')
+            continue
+
         ingredient = _resoudre_ingredient(ligne, synchro)
         if ingredient is None:
             continue
@@ -610,7 +672,7 @@ def _appliquer_rattachements(lot, reponse, synchro):
 
         # Le prix n'est comparable entre fournisseurs que si le contenu du
         # conditionnement est exprimé dans l'unité de base de l'ingrédient.
-        quantite = _quantite_prouvee(article, ligne, synchro)
+        quantite = _quantite(article, ligne, ingredient.unite, synchro)
         if quantite is not None:
             article.quantite_conditionnement = quantite
             article.unite = ingredient.unite
@@ -640,9 +702,7 @@ def _rattacher(db, synchro, fournisseur):
             'conditionnement': a.conditionnement,
         } for a in lot]
 
-        qui = _qui(synchro)
-        synchro.appels_mistral += 1
-        reponse = db(rapprocher_produits, produits, ingredients, unites, **qui)
+        reponse = _appeler_ia(db, synchro, rapprocher_produits, produits, ingredients, unites)
         db(_appliquer_rattachements, lot, reponse, synchro)
         db(synchro.tracer,
            f'  ↳ Lot {debut // TAILLE_LOT_RAPPROCHEMENT + 1} : '

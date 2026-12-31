@@ -1160,9 +1160,16 @@ class RobotQuantiteProuveeTest(APITestCase):
         self.assertEqual(a.quantite_conditionnement, Decimal('1.000'))
 
     def test_quantite_negative_ou_nulle_rejetee(self):
-        a = self._article('Beurre', 'Sac 2 kg')
-        a = self._appliquer(a, {'ingredient': 'Beurre', 'quantite': 0, 'preuve': 'Sac 2 kg'})
+        piece, _ = Unite.objects.get_or_create(nom='pièce')
+        Ingredient.objects.create(nom='Oeuf', unite=piece)
+        a = self._article('Oeufs', 'Plateau de 30')
+        a = self._appliquer(a, {'ingredient': 'Oeuf', 'quantite': 0, 'preuve': 'Plateau de 30'})
         self.assertEqual(a.quantite_conditionnement, Decimal('1.000'))
+
+    def test_masse_calculee_meme_si_l_ia_se_trompe(self):
+        a = self._article('Beurre', 'Sac 2 kg')
+        a = self._appliquer(a, {'ingredient': 'Beurre', 'quantite': 20000, 'preuve': 'Sac 2 kg'})
+        self.assertEqual(a.quantite_conditionnement, Decimal('2000.000'))
 
 
 class RecetteGenereeTest(APITestCase):

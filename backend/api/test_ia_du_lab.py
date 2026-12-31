@@ -414,7 +414,9 @@ class RobotFournisseurIATests(_IA, TransactionTestCase):
 
     def test_modele_qui_demarre_code_warming(self):
         self.reseau_ia(modal=[Rep(503)])
-        synchro, _ = self._synchroniser()
+        # L'attente du démarrage (10 min en service) est éprouvée dans test_robot_rattachement.
+        with mock.patch('api.robot_fournisseur.ATTENTE_MODELE_S', 0):
+            synchro, _ = self._synchroniser()
         self.assertEqual((synchro.statut, synchro.code_erreur), ('echec', 'ai_warming'))
 
     def test_paie_au_nom_de_la_personne_qui_a_lance(self):
