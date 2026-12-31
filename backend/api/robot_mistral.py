@@ -25,7 +25,7 @@ import json
 from . import lab_ai, prompts
 from .models import PromptMistral
 
-# Une recette, ou le rattachement d'un lot de 25 produits, tient largement là-dedans.
+# Une recette, ou le rattachement d'un lot de produits, tient largement là-dedans.
 MAX_TOKENS = 4096
 
 # Le modèle doit rendre un objet JSON ; la forme détaillée est décrite dans chaque prompt

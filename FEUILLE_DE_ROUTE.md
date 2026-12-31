@@ -286,6 +286,20 @@ qu'après le déploiement d'oauth-hub (A2).
 `makemigrations --check` : aucun changement ; `ng build` OK. Reste à éprouver en service : un envoi réel par oauth-hub (app à y
 autoriser) et les écrans en navigateur.
 
+## Lot 12 — Robot fournisseur : rattachements fiables   ·   statut : livré
+**Objectif :** une synchronisation aboutit du premier coup, modèle endormi compris, et n'écrit ni quantité fausse ni vin
+blanc en « Vin rouge » (constaté le 2026-12-31 sur « Auchan alcool »).
+**Tâches :**
+- [x] Attente du démarrage du modèle (10 min au plus) ; toute autre erreur de l'IA remonte aussitôt
+- [x] 8 articles par appel (25 dépassait le délai d'un appel)
+- [x] Masses et volumes calculés depuis le texte (`api/contenu.py`), jamais d'après l'IA ; au moindre doute, aucune quantité
+- [x] Couleur contraire et effervescents refusés par le code : essayé en réel, le modèle ignore la consigne « le même
+  produit, pas le plus proche »
+- [x] L'unité d'un article rattaché n'est plus remise à « pièce » à chaque synchronisation
+**Tests à passer avant de clore le lot :**
+- [x] `api/test_robot_rattachement.py` ; suite entière verte ; `makemigrations --check`
+**Vérifié le :** 2026-12-31 — `bash chantiers/tests/essai.sh restauration` (code du clone) : 357 tests OK.
+
 ## Mise en service — chantier « failles » (2026-11-01)
 Les mentions « non déployé » ci-dessus datent d'avant cette mise en service. Image construite pendant
 que l'ancienne tournait, `scripts/app-test.sh` : 151 tests OK, puis `up -d --no-build` ; ports
