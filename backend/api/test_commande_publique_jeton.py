@@ -143,3 +143,13 @@ class JetonCommandePubliqueTest(APITestCase):
         from .serializers import CommandeDetailSerializer, CommandeSerializer
         for s in (CommandeSerializer, CommandeDetailSerializer):
             self.assertNotIn('jeton_public_empreinte', s(Commande.objects.get(pk=cid)).data)
+
+    def test_plat_inactif_refuse_sur_la_page_publique(self):
+        # Rapport de sécurité du 2026-12-30 : la carte publique ne montre que les plats
+        # actifs, la route d'ajout acceptait pourtant n'importe quel id de plat.
+        retire = Plat.objects.create(nom='Ancien', prix_unitaire=Decimal('1.00'), actif=False)
+        cid, jeton = self._creer()
+        r = self._client(jeton).post(f'/api/public/commandes/{cid}/lignes/',
+                                     {'plat': retire.id, 'quantite': 1}, format='json')
+        self.assertEqual(r.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(LigneCommande.objects.filter(commande_id=cid).exists())

@@ -81,7 +81,7 @@ def _obtenir_jeton(identifiant_app):
             headers={'Authorization': f'Basic {identifiant_app}'}, timeout=15,
         )
     except requests.RequestException as exc:
-        raise MeteoErreur(f"Erreur réseau vers le portail Météo-France : {exc}") from exc
+        raise MeteoErreur("Portail Météo-France injoignable.") from exc
     if r.status_code != 200:
         raise MeteoErreur(
             f"Identifiant Météo-France refusé par le portail (HTTP {r.status_code}). "

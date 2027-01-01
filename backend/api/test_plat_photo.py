@@ -153,3 +153,36 @@ class ErreurStorageSansDetailTest(APITestCase):
             with self.assertRaises(kc.KeycloakAdminError) as ctx:
                 kc._req('GET', '/users/abc')
         self.assertNotIn('keycloak:8080', str(ctx.exception))
+
+
+class PhotoPubliqueTypeTest(APITestCase):
+    """Rapport de sécurité du 2026-12-30 : la route publique des photos recopiait le type
+    déclaré à l'envoi ; un document HTML (ou SVG) aurait été rendu en ligne sous l'origine
+    du lab. Seuls les types d'image matricielle passent désormais en ligne."""
+
+    def setUp(self):
+        cache.clear()   # throttling de la route publique
+        self.plat = Plat.objects.create(nom='Tarte', prix_unitaire=Decimal('8.50'),
+                                        photo_path='plats/abc-tarte.png')
+
+    def _servir(self, content_type):
+        amont = mock.Mock()
+        amont.headers = {'Content-Type': content_type}
+        amont.iter_content.return_value = iter([b'octets'])
+        with mock.patch('api.views_public.storage_client.download', return_value=amont):
+            return self.client.get(f'/api/public/plats/{self.plat.pk}/photo/')
+
+    def test_image_servie_en_ligne(self):
+        r = self._servir('image/png')
+        self.assertEqual(r.status_code, status.HTTP_200_OK)
+        self.assertEqual(r['Content-Type'], 'image/png')
+        self.assertTrue(r['Content-Disposition'].startswith('inline;'))
+        self.assertEqual(r['X-Content-Type-Options'], 'nosniff')
+
+    def test_html_et_svg_jamais_en_ligne(self):
+        for declare in ('text/html', 'image/svg+xml', 'text/html; charset=utf-8', ''):
+            r = self._servir(declare)
+            self.assertEqual(r.status_code, status.HTTP_200_OK, declare)
+            self.assertEqual(r['Content-Type'], 'application/octet-stream', declare)
+            self.assertTrue(r['Content-Disposition'].startswith('attachment;'), declare)
+            self.assertEqual(r['X-Content-Type-Options'], 'nosniff', declare)
